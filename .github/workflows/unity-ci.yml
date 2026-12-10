@@ -104,13 +104,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # This repo is a UPM package, not a Unity project. packageMode makes the
-      # action create a temporary project inside the container, add this
-      # package as a file: dependency, and register it in "testables" so the
-      # Unity Test Runner discovers the package's test assemblies. A hand-made
-      # host-side project with a workspace symlink does NOT work — the symlink
-      # target doesn't exist inside the docker container.
-      #
+      # This repo is a UPM package, not a Unity project. The runner's
+      # packageMode cannot be used on 6000.7: its run_tests.sh (game-ci CLI
+      # v0.1.77) always adds com.unity.testtools.codecoverage 1.1.1 to the
+      # temporary project, and that version does not compile there (CS0619:
+      # TreeView is obsolete as an error). So the job makes the project
+      # itself, inside the workspace so the container sees it: a file:
+      # dependency on the package root plus "testables", which makes the Test
+      # Runner discover the package's test assemblies. The `~` keeps Unity
+      # from importing the folder when the package is installed from git;
+      # Unity needs the Assets folder to accept the project path.
+      - name: Create the test project
+        run: |
+          mkdir -p 'TestProject~/Assets' 'TestProject~/Packages'
+          cat > 'TestProject~/Packages/manifest.json' <<'JSON'
+          {
+            "dependencies": {
+              "com.antonsynd.sharpy": "file:../..",
+              "com.unity.test-framework": "1.9.0"
+            },
+            "testables": ["com.antonsynd.sharpy"]
+          }
+          JSON
+
       # NOTE: UNITY_EMAIL, UNITY_PASSWORD, and UNITY_SERIAL secrets must be
       # configured for this step to work (see header comment).
       - uses: game-ci/unity-test-runner@v4
@@ -119,16 +135,12 @@ jobs:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
           UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
-          # Coverage is unused here, and the com.unity.testtools.codecoverage the
-          # runner installs does not compile on 6000.7 (CS0619: TreeView is
-          # obsolete as an error), aborting the run before any test. Set through
-          # the CLI's env, not the coverageEnabled input: that input passes
-          # --no-coverageEnabled, which the CLI rejects
-          # (game-ci/unity-test-runner#347).
+          # Coverage is unused here. Set through the CLI's env, not the
+          # coverageEnabled input: that input passes --no-coverageEnabled,
+          # which the CLI rejects (game-ci/unity-test-runner#347).
           GAME_CI_COVERAGE_ENABLED: 'false'
         with:
-          packageMode: true
-          projectPath: ./
+          projectPath: TestProject~
           testMode: EditMode
           unityVersion: 6000.7.0f1
           # 6000.7 images are published only under image version 4
