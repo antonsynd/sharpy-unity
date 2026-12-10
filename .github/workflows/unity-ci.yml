@@ -119,6 +119,13 @@ jobs:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
           UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+          # Coverage is unused here, and the com.unity.testtools.codecoverage the
+          # runner installs does not compile on 6000.7 (CS0619: TreeView is
+          # obsolete as an error), aborting the run before any test. Set through
+          # the CLI's env, not the coverageEnabled input: that input passes
+          # --no-coverageEnabled, which the CLI rejects
+          # (game-ci/unity-test-runner#347).
+          GAME_CI_COVERAGE_ENABLED: 'false'
         with:
           packageMode: true
           projectPath: ./
@@ -130,10 +137,6 @@ jobs:
           # Pinned: "latest" is resolved through the GitHub API on every run,
           # which can answer 403 (rate limit) and fail the job before Unity starts.
           cliVersion: v0.1.77
-          # Coverage is unused here, and the com.unity.testtools.codecoverage the
-          # action installs does not compile on 6000.7 (CS0619: TreeView is
-          # obsolete as an error), which aborts the run before any test.
-          coverageEnabled: false
           githubToken: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload test results
