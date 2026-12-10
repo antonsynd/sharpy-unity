@@ -61,7 +61,7 @@ jobs:
   smoke:
     name: Smoke compile (no license)
     runs-on: ubuntu-latest
-    container: unityci/editor:ubuntu-2022.3.22f1-base-3
+    container: unityci/editor:ubuntu-6000.7.0f1-base-4
     env:
       DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: 1
       DOTNET_CLI_TELEMETRY_OPTOUT: 1
@@ -77,11 +77,11 @@ jobs:
 
       # build_tools lives in Tools~/ (a `~` folder, so Unity never imports it).
       # The container path carries no version, so pass it for the version
-      # defines (UNITY_2022_3_OR_NEWER, ...); keep it in step with the image.
+      # defines (UNITY_6000_7_OR_NEWER, ...); keep it in step with the image.
       - name: Smoke compile against the container's Unity DLLs
         env:
           PYTHONPATH: Tools~
-        run: python3 -m build_tools.smoke_compile --unity-path /opt/unity/Editor/Data/Managed --unity-version 2022.3.22f1
+        run: python3 -m build_tools.smoke_compile --unity-path /opt/unity/Editor/Data/Managed --unity-version 6000.7.0f1
 
       # Downloads the pinned sharpyc (SharpyToolchain.Version), compiles
       # Samples~/BasicSetup as the package would inside Unity, and builds the
@@ -89,7 +89,7 @@ jobs:
       - name: Compile the BasicSetup sample with the pinned sharpyc
         env:
           PYTHONPATH: Tools~
-        run: python3 -m build_tools.smoke_sample --unity-path /opt/unity/Editor/Data/Managed --unity-version 2022.3.22f1
+        run: python3 -m build_tools.smoke_sample --unity-path /opt/unity/Editor/Data/Managed --unity-version 6000.7.0f1
 
       - name: Show Unity layout (diagnostics)
         if: failure()
@@ -104,13 +104,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # This repo is a UPM package, not a Unity project. packageMode makes the
-      # action create a temporary project inside the container, add this
-      # package as a file: dependency, and register it in "testables" so the
-      # Unity Test Runner discovers the package's test assemblies. A hand-made
-      # host-side project with a workspace symlink does NOT work — the symlink
-      # target doesn't exist inside the docker container.
-      #
+      # This repo is a UPM package, not a Unity project. The runner's
+      # packageMode cannot be used on 6000.7: its run_tests.sh (game-ci CLI
+      # v0.1.77) always adds com.unity.testtools.codecoverage 1.1.1 to the
+      # temporary project, and that version does not compile there (CS0619:
+      # TreeView is obsolete as an error). So the job makes the project
+      # itself, inside the workspace so the container sees it: a file:
+      # dependency on the package root plus "testables", which makes the Test
+      # Runner discover the package's test assemblies. The `~` keeps Unity
+      # from importing the folder when the package is installed from git;
+      # Unity needs the Assets folder to accept the project path.
+      - name: Create the test project
+        run: |
+          mkdir -p 'TestProject~/Assets' 'TestProject~/Packages'
+          cat > 'TestProject~/Packages/manifest.json' <<'JSON'
+          {
+            "dependencies": {
+              "com.antonsynd.sharpy": "file:../..",
+              "com.unity.test-framework": "1.9.0"
+            },
+            "testables": ["com.antonsynd.sharpy"]
+          }
+          JSON
+
       # NOTE: UNITY_EMAIL, UNITY_PASSWORD, and UNITY_SERIAL secrets must be
       # configured for this step to work (see header comment).
       - uses: game-ci/unity-test-runner@v4
@@ -119,16 +135,26 @@ jobs:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
           UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+          # Coverage is unused here. Set through the CLI's env, not the
+          # coverageEnabled input: that input passes --no-coverageEnabled,
+          # which the CLI rejects (game-ci/unity-test-runner#347).
+          GAME_CI_COVERAGE_ENABLED: 'false'
         with:
-          packageMode: true
-          projectPath: ./
+          projectPath: TestProject~
           testMode: EditMode
-          unityVersion: 2022.3.22f1
+          unityVersion: 6000.7.0f1
+          # 6000.7 images are published only under image version 4
+          # (ubuntu-6000.7.0f1-linux-il2cpp-4); the action defaults to 3.
+          containerRegistryImageVersion: 4
+          # Pinned: "latest" is resolved through the GitHub API on every run,
+          # which can answer 403 (rate limit) and fail the job before Unity starts.
+          cliVersion: v0.1.77
           githubToken: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload test results
         uses: actions/upload-artifact@v4
-        if: always()
+        # No artifacts path when the runner failed before Unity started.
+        if: always() && steps.tests.outputs.artifactsPath != ''
         with:
           name: Test Results (EditMode)
           path: ${{ steps.tests.outputs.artifactsPath }}

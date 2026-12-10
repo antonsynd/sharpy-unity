@@ -348,13 +348,28 @@ namespace Sharpy.Unity.Editor
         }
 
         /// <summary>
-        /// The reference hint for a failed run (see
-        /// <see cref="SharpyReferenceProvider.HintFor"/>), or null. A successful
-        /// run is never hinted, whatever its output says.
+        /// The hint for a failed run, or null: a compiler too old for
+        /// <c>--no-deps</c>, else the reference hint (see
+        /// <see cref="SharpyReferenceProvider.HintFor"/>). A successful run is
+        /// never hinted, whatever its output says.
         /// </summary>
         internal static string FailureHint(int exitCode, string stdout, string stderr)
         {
-            return exitCode == 0 ? null : SharpyReferenceProvider.HintFor(stderr + "\n" + stdout);
+            if (exitCode == 0)
+            {
+                return null;
+            }
+
+            string output = stderr + "\n" + stdout;
+
+            if (output.Contains("Unrecognized command or argument '--no-deps'"))
+            {
+                return "[Sharpy] This sharpyc is older than 0.23.0, which this package needs (`project --no-deps`). "
+                    + "Point Project Settings > Sharpy > Custom Compiler Path at sharpyc 0.23.0 or newer, "
+                    + "or clear it to use the managed compiler.";
+            }
+
+            return SharpyReferenceProvider.HintFor(output);
         }
 
         // Folder names sharpyc's source glob skips (CrashBundleWriter.NonSourceSegments).

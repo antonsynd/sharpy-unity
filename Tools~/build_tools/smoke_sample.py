@@ -442,7 +442,8 @@ def run_smoke_sample(unity_path=None, unity_version=None, sharpyc=None, sample=N
               f"(denylist: {', '.join(contract['denylist'])})", flush=True)
 
         result = subprocess.run(
-            [str(compiler), "project", str(spyproj), "--emit-cs-to", str(emit)],
+            # --no-deps as SharpyCompilerBridge.ProjectArguments passes it.
+            [str(compiler), "project", str(spyproj), "--emit-cs-to", str(emit), "--no-deps"],
             cwd=project, capture_output=True, text=True)
 
         if result.returncode != 0:

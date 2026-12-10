@@ -103,7 +103,7 @@ Tools~/build_tools/          # Python CLI (in a `~` folder so Unity skips it): D
 - C# style follows the sharpy project: 4-space indent, Allman braces, `LangVersion 9.0` (netstandard2.1 compatible)
 - No `#nullable enable` in Unity scripts (Unity's serialization doesn't support it well)
 - Namespace: `Sharpy.Unity.Editor` for editor code, `Sharpy.Unity.Runtime` for runtime code
-- Unity minimum version: 2022.3 LTS
+- Unity minimum version: 6000.7 (the version CI tests)
 
 ## Operational Contracts
 
@@ -134,11 +134,11 @@ sharpyc and `Plugins/Sharpy.Core/*.dll` versions must move together — always u
 The plugin invokes `sharpyc` via `Process.Start` (with `NO_COLOR=1`, UTF-8 output):
 
 ```bash
-sharpyc project Library/Sharpy/unity.spyproj --emit-cs-to Library/Sharpy/emit   # Every compile
+sharpyc project Library/Sharpy/unity.spyproj --emit-cs-to Library/Sharpy/emit --no-deps   # Every compile
 sharpyc --version                                                              # Fingerprint, settings page
 ```
 
-Exit codes: 0 = success (the only one that syncs), 1 = Sharpy errors, 2 = the generated C# does not compile (may leave files in staging; it is cleared before each run), 3 = internal compiler error. `project` has no JSON diagnostics: they are rendered rustc-style (`error[SPY0200]: ...` then `--> /abs/path.spy:line:col`), errors on stderr after `Build FAILED.`, warnings on stdout on success and failure. `--emit-cs-to` must mirror the source tree and `<SourceRoot>` must be honoured — both need sharpy 0.22.0 or newer.
+Exit codes: 0 = success (the only one that syncs), 1 = Sharpy errors, 2 = the generated C# does not compile (may leave files in staging; it is cleared before each run), 3 = internal compiler error. `project` has no JSON diagnostics: they are rendered rustc-style (`error[SPY0200]: ...` then `--> /abs/path.spy:line:col`), errors on stderr after `Build FAILED.`, warnings on stdout on success and failure. `--emit-cs-to` must mirror the source tree and `<SourceRoot>` must be honoured (sharpy 0.22.0+); `--no-deps` needs 0.23.0+ (without it `project` copies every reference beside its output), and from 0.23.0 a missing `<Reference>` file fails the compile (SPY0305).
 
 ## Testing
 

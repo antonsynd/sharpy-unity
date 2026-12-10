@@ -41,7 +41,7 @@ Check the plan follows the current design decisions (`CLAUDE.md` › Key Design 
 - **Sharpy.Core.dll as plugin**: Runtime dependency, not editor-only
 - **sharpyc downloaded, not bundled**: Installed per project under `Library/SharpyCompiler/<version>/<rid>/` by `SharpyBinaryDownloader`; never inside the package
 - **Assembly definitions**: Correct platform constraints and references
-- **C# compatibility**: Code must work with Unity 2022.3+ (C# 9.0, netstandard2.1)
+- **C# compatibility**: Code must work with Unity 6000.7+ (C# 9.0, netstandard2.1)
 
 Flag as warning: any design spec deviation. Add a note explaining the correct approach.
 
