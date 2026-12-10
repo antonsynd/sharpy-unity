@@ -43,6 +43,22 @@ namespace Sharpy.Unity.Editor.Tests
         }
 
         [Test]
+        public void Filter_Unity6000_7Unloadables_Removed()
+        {
+            var result = Filter(
+                Managed + "UnityEngine.LocalizationModule.dll",
+                Managed + "UnityEngine.LocalizationRuntimeModule.dll",
+                Managed + "Unity.CompilationPipeline.Common.dll",
+                Managed + "UnityEngine.CoreModule.dll");
+
+            // LocalizationModule is the positive control: only the runtime
+            // module breaks sharpyc, and a prefix match would drop both.
+            CollectionAssert.AreEqual(
+                new[] { Managed + "UnityEngine.LocalizationModule.dll", Managed + "UnityEngine.CoreModule.dll" },
+                result);
+        }
+
+        [Test]
         public void Filter_EditorAssemblies_Removed()
         {
             var result = Filter(
@@ -165,6 +181,22 @@ namespace Sharpy.Unity.Editor.Tests
                 Managed + "UnityEngine.CoreModule.dll");
 
             CollectionAssert.AreEqual(new[] { Managed + "UnityEngine.CoreModule.dll" }, result);
+        }
+
+        [Test]
+        public void Filter_BclExtensions_Removed()
+        {
+            const string Pack = "/Unity/Resources/Scripting/BCLExtensions/TargetingPacks/netstandard2.1/ref/";
+            var result = Filter(
+                Pack + "System.Configuration.ConfigurationManager.dll",
+                "C:\\Unity\\Editor\\Data\\BCLExtensions\\TargetingPacks\\netstandard2.1\\ref\\System.Text.Json.dll",
+                // A user plugin with the same file name outside the folder stays.
+                "/Project/Assets/Plugins/System.Text.Json.dll",
+                Managed + "UnityEngine.CoreModule.dll");
+
+            CollectionAssert.AreEqual(
+                new[] { "/Project/Assets/Plugins/System.Text.Json.dll", Managed + "UnityEngine.CoreModule.dll" },
+                result);
         }
 
         [Test]

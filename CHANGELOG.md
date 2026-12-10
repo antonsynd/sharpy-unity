@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Breaking:** the minimum Unity version is now 6000.7, the version CI tests; 2022.3 is no longer supported.
+- Derived references leave out what sharpyc cannot load on Unity 6000.7 (sharpy#2182): Unity's `BCLExtensions` folder (any compile once `Assembly-CSharp` exists failed with "Could not load file or assembly 'System.Security.Permissions'"), `UnityEngine.LocalizationRuntimeModule` (fails with sharpyc 0.26.0) and `Unity.CompilationPipeline.Common`.
+- Sharpy toolchain: 0.22.0 -> 0.26.0 (2026-12-09)
+  - Microsoft.Bcl.AsyncInterfaces.dll: updated
+  - Sharpy.Core.dll: updated
+  - System.Collections.Immutable.dll: updated
+  - Editor/SharpyStdlibModules.cs: regenerated
+
 ## [0.2.0] - 2026-10-04
 
 ### Changed

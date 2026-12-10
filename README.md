@@ -6,8 +6,8 @@ Unity Editor plugin that makes `.spy` files work seamlessly inside Unity project
 
 ## Requirements
 
-- Unity 2022.3 LTS or later (developed and tested on Unity 6000.3; 2022.3 is covered only by the CI smoke compile)
-- Sharpy compiler (`sharpyc`) — downloaded on demand (first-launch prompt, or **Assets > Sharpy > Download Compiler**). Project compilation needs sharpy 0.22.0 or newer (the pinned version); with an older **Custom Compiler Path** the compile stops with an error that says so.
+- Unity 6000.7 or later (the version CI tests)
+- Sharpy compiler (`sharpyc`) — downloaded on demand (first-launch prompt, or **Assets > Sharpy > Download Compiler**). Project compilation needs sharpy 0.22.0 or newer; with an older **Custom Compiler Path** the compile stops with an error that says so.
 
 ## Installation
 

@@ -79,7 +79,7 @@ CRITICAL RULES:
 - C# style: 4-space indent, Allman braces, no #nullable enable
 - Using directives go INSIDE the namespace block; write `global::Unity.CodeEditor` (see CLAUDE.md › Conventions)
 - Namespace: Sharpy.Unity.Editor for editor code, Sharpy.Unity.Runtime for runtime code
-- Unity minimum version: 2022.3 LTS (C# 9.0, netstandard2.1 compatible)
+- Unity minimum version: 6000.7 (C# 9.0, netstandard2.1 compatible)
 - No Unity-incompatible APIs (check Unity docs if unsure)
 - Reference unity-plugin.md for design decisions and architecture
 - Reference ../sharpy for compiler interface details (CLI flags, diagnostic JSON format)

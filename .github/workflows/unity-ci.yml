@@ -61,7 +61,7 @@ jobs:
   smoke:
     name: Smoke compile (no license)
     runs-on: ubuntu-latest
-    container: unityci/editor:ubuntu-2022.3.22f1-base-3
+    container: unityci/editor:ubuntu-6000.7.0f1-base-4
     env:
       DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: 1
       DOTNET_CLI_TELEMETRY_OPTOUT: 1
@@ -77,11 +77,11 @@ jobs:
 
       # build_tools lives in Tools~/ (a `~` folder, so Unity never imports it).
       # The container path carries no version, so pass it for the version
-      # defines (UNITY_2022_3_OR_NEWER, ...); keep it in step with the image.
+      # defines (UNITY_6000_7_OR_NEWER, ...); keep it in step with the image.
       - name: Smoke compile against the container's Unity DLLs
         env:
           PYTHONPATH: Tools~
-        run: python3 -m build_tools.smoke_compile --unity-path /opt/unity/Editor/Data/Managed --unity-version 2022.3.22f1
+        run: python3 -m build_tools.smoke_compile --unity-path /opt/unity/Editor/Data/Managed --unity-version 6000.7.0f1
 
       # Downloads the pinned sharpyc (SharpyToolchain.Version), compiles
       # Samples~/BasicSetup as the package would inside Unity, and builds the
@@ -89,7 +89,7 @@ jobs:
       - name: Compile the BasicSetup sample with the pinned sharpyc
         env:
           PYTHONPATH: Tools~
-        run: python3 -m build_tools.smoke_sample --unity-path /opt/unity/Editor/Data/Managed --unity-version 2022.3.22f1
+        run: python3 -m build_tools.smoke_sample --unity-path /opt/unity/Editor/Data/Managed --unity-version 6000.7.0f1
 
       - name: Show Unity layout (diagnostics)
         if: failure()
@@ -123,7 +123,7 @@ jobs:
           packageMode: true
           projectPath: ./
           testMode: EditMode
-          unityVersion: 2022.3.22f1
+          unityVersion: 6000.7.0f1
           githubToken: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload test results

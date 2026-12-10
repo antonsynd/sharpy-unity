@@ -17,13 +17,20 @@ namespace Sharpy.Unity.Editor
         // Assemblies sharpyc cannot load (sharpy#2182: one unloadable type
         // aborts the whole compile with ReflectionTypeLoadException), matched
         // by file name without extension. Checked against sharpyc 0.21.0 and
-        // Unity 6000.3:
+        // Unity 6000.3, then sharpyc 0.26.0 and Unity 6000.7:
         //   UnityEngine.TextCoreTextEngineModule — "Could not load type
         //     'UnityEngine.TextCore.Text.FontAsset' ... the format is invalid"
         //   UnityEngine.UIElementsModule, UnityEngine.UI — the same failure,
         //     through their dependency on the module above
         //   nunit.framework (com.unity.test-framework's net40 build) — "Could
         //     not load type 'System.Web.UI.ICallbackEventHandler'"
+        //   UnityEngine.LocalizationRuntimeModule (Unity 6000.7, sharpyc
+        //     0.26.0) — "GenericArguments[0], 'UnityEngine.AudioClip', on
+        //     'Unity.Localization.LocalizedAsset`1[TObject]' violates the
+        //     constraint of type parameter 'TObject'"
+        //   Unity.CompilationPipeline.Common (in Managed/UnityEngine/ on 6000.7;
+        //     not a player reference, but the engine-module fallback can list
+        //     it) — "Could not load file or assembly 'Mono.Cecil'"
         // The core libraries are here too: sharpyc compiles against its own
         // .NET runtime, and a second System.Object makes every predefined type
         // undefined (SPY0910 for both netstandard.dll and the .NET Framework
@@ -34,6 +41,8 @@ namespace Sharpy.Unity.Editor
             "UnityEngine.UIElementsModule",
             "UnityEngine.UI",
             "nunit.framework",
+            "UnityEngine.LocalizationRuntimeModule",
+            "Unity.CompilationPipeline.Common",
             "netstandard",
             "mscorlib",
         };
@@ -42,11 +51,17 @@ namespace Sharpy.Unity.Editor
         // reference assemblies) duplicates what sharpyc's runtime already
         // provides: the .NET Framework System.dll / System.Core.dll give
         // CS0433 "type exists in both" for Uri, HashSet<T>, LinkedList<T>.
+        // BCLExtensions (Unity 6000.7, in Assembly-CSharp's references) holds
+        // netstandard2.1 builds of BCL packages; its
+        // System.Configuration.ConfigurationManager needs
+        // System.Security.Permissions, which neither Unity nor sharpyc ships,
+        // and sharpyc aborts on it (SPY0909, sharpy#2182).
         private static readonly string[] BclDirectoryNames =
         {
             "NetStandard",
             "UnityReferenceAssemblies",
             "MonoBleedingEdge",
+            "BCLExtensions",
         };
 
         /// <summary>

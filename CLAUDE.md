@@ -103,7 +103,7 @@ Tools~/build_tools/          # Python CLI (in a `~` folder so Unity skips it): D
 - C# style follows the sharpy project: 4-space indent, Allman braces, `LangVersion 9.0` (netstandard2.1 compatible)
 - No `#nullable enable` in Unity scripts (Unity's serialization doesn't support it well)
 - Namespace: `Sharpy.Unity.Editor` for editor code, `Sharpy.Unity.Runtime` for runtime code
-- Unity minimum version: 2022.3 LTS
+- Unity minimum version: 6000.7 (the version CI tests)
 
 ## Operational Contracts
 

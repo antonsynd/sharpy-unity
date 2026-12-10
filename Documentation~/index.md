@@ -190,7 +190,7 @@ IL2CPP builds are unsupported with the stdlib installed:
 
 ## Requirements
 
-- Unity 2022.3 LTS or later. Developed and tested on Unity 6000.3; 2022.3 is checked only by the CI smoke compile.
+- Unity 6000.7 or later; CI tests 6000.7.0f1.
 - `sharpyc` 0.22.0 or newer for project compilation (its `--emit-cs-to` mirrors the source tree). The compiler is downloaded on demand into `Library/SharpyCompiler/<version>/<platform>/`, or set **Custom Compiler Path**.
 
 ## Limitations
@@ -200,5 +200,5 @@ IL2CPP builds are unsupported with the stdlib installed:
 - Package APIs (Input System, TextMeshPro, UGUI, ...) are not derived and need **Additional References**; many still crash `sharpyc` ([sharpy#2182](https://github.com/antonsynd/sharpy/issues/2182)). Editor APIs (`UnityEditor`) are not available from Sharpy.
 - A MonoBehaviour nested inside another class does not get a class-named file, so it cannot be added as a component.
 - Sharpy's `float` is a C# `double`. Unity APIs take `float32` (C# `float`): declare fields and values passed to `Vector3`, `Time.deltaTime` arithmetic and the like as `float32`.
-- The Console entry for a Sharpy diagnostic uses an internal Unity API; it is verified on Unity 6000.3, not on 2022.3.
+- The Console entry for a Sharpy diagnostic uses an internal Unity API; it is verified on Unity 6000.3 and 6000.7.
 - Custom `.spy` file icons are not yet supported.
