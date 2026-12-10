@@ -112,7 +112,29 @@ namespace Sharpy.Unity.Editor
                 }
             }
 
-            return Filter(usable, userDenylist);
+            return Filter(ExistingOnly(usable, File.Exists), userDenylist);
+        }
+
+        /// <summary>
+        /// Drops paths with no file behind them. From sharpy 0.23.0 a missing
+        /// reference fails the whole compile (SPY0305); a script assembly that
+        /// Assembly-CSharp lists can be unbuilt yet (fresh clone, editor load).
+        /// Additional References are not filtered: a missing one is the user's
+        /// to fix, and sharpyc names it.
+        /// </summary>
+        internal static List<string> ExistingOnly(IEnumerable<string> paths, Func<string, bool> exists)
+        {
+            var result = new List<string>();
+
+            foreach (string path in paths)
+            {
+                if (exists(path))
+                {
+                    result.Add(path);
+                }
+            }
+
+            return result;
         }
 
         /// <summary>

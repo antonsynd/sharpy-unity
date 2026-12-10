@@ -140,6 +140,17 @@ namespace Sharpy.Unity.Editor.Tests
         }
 
         [Test]
+        public void FailureHint_CompilerWithoutNoDeps_NamesTheMinimumVersion()
+        {
+            // sharpyc 0.22.0's output for `project ... --no-deps` (exit 1).
+            string hint = SharpyProjectCompiler.FailureHint(
+                1, "", "Unrecognized command or argument '--no-deps'.\n\nDescription:\n  Build a Sharpy project");
+
+            StringAssert.Contains("0.23.0", hint);
+            StringAssert.Contains("Custom Compiler Path", hint);
+        }
+
+        [Test]
         public void FailureHint_SuccessfulRun_None()
         {
             Assert.IsNull(SharpyProjectCompiler.FailureHint(0, LoadFailure, LoadFailure));

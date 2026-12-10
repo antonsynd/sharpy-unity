@@ -7,6 +7,14 @@ namespace Sharpy.Unity.Editor.Tests
     public class SharpyCompilerBridgeTests
     {
         [Test]
+        public void ProjectArguments_QuotesPathsAndSkipsDependencyCopy()
+        {
+            Assert.AreEqual(
+                "project \"/p q/Library/Sharpy/unity.spyproj\" --emit-cs-to \"/p q/Library/Sharpy/emit\" --no-deps",
+                SharpyCompilerBridge.ProjectArguments("/p q/Library/Sharpy/unity.spyproj", "/p q/Library/Sharpy/emit"));
+        }
+
+        [Test]
         public void ExtractSemver_VersionWithBuildMetadata_ReturnsBareSemver()
         {
             Assert.AreEqual("0.15.0", SharpyCompilerBridge.ExtractSemver("sharpyc 0.15.0+84a2cef70"));

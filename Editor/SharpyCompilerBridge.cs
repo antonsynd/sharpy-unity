@@ -115,11 +115,22 @@ namespace Sharpy.Unity.Editor
         public static CompileResult CompileProject(string spyprojPath, string outputDir, string projectRoot)
         {
             var settings = SharpySettings.instance;
-            var args = $"project \"{spyprojPath}\" --emit-cs-to \"{outputDir}\"";
-            var result = RunCompiler(args, settings.CompilerTimeoutSeconds);
+            var result = RunCompiler(ProjectArguments(spyprojPath, outputDir), settings.CompilerTimeoutSeconds);
             result.Diagnostics = SharpyDiagnosticParser.ParseCompilerOutput(
                 result.Stdout, result.Stderr, projectRoot, !result.Success);
             return result;
+        }
+
+        /// <summary>
+        /// The <c>sharpyc project</c> command line. <c>--no-deps</c>: from
+        /// sharpy 0.23.0, <c>project</c> copies every reference beside its
+        /// output (a few hundred Unity DLLs into Library/Sharpy/bin per
+        /// compile); only the emitted C# is used. Compilers older than 0.23.0
+        /// reject the flag (see <see cref="SharpyProjectCompiler.FailureHint"/>).
+        /// </summary>
+        internal static string ProjectArguments(string spyprojPath, string outputDir)
+        {
+            return $"project \"{spyprojPath}\" --emit-cs-to \"{outputDir}\" --no-deps";
         }
 
         private static CompileResult RunCompiler(string arguments, int timeoutSeconds)

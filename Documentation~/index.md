@@ -191,7 +191,7 @@ IL2CPP builds are unsupported with the stdlib installed:
 ## Requirements
 
 - Unity 6000.7 or later; CI tests 6000.7.0f1.
-- `sharpyc` 0.22.0 or newer for project compilation (its `--emit-cs-to` mirrors the source tree). The compiler is downloaded on demand into `Library/SharpyCompiler/<version>/<platform>/`, or set **Custom Compiler Path**.
+- `sharpyc` 0.23.0 or newer for project compilation (its `--emit-cs-to` mirrors the source tree, and `--no-deps` skips copying references). The compiler is downloaded on demand into `Library/SharpyCompiler/<version>/<platform>/`, or set **Custom Compiler Path**.
 
 ## Limitations
 

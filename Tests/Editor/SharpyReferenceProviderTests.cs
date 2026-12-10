@@ -184,6 +184,29 @@ namespace Sharpy.Unity.Editor.Tests
         }
 
         [Test]
+        public void ExistingOnly_MissingPathsDropped_OrderKept()
+        {
+            var present = new HashSet<string>
+            {
+                Managed + "UnityEngine.CoreModule.dll",
+                ScriptAssemblies + "Game.Core.dll",
+            };
+
+            var result = SharpyReferenceProvider.ExistingOnly(
+                new[]
+                {
+                    Managed + "UnityEngine.CoreModule.dll",
+                    ScriptAssemblies + "Game.Unbuilt.dll",
+                    ScriptAssemblies + "Game.Core.dll",
+                },
+                present.Contains);
+
+            CollectionAssert.AreEqual(
+                new[] { Managed + "UnityEngine.CoreModule.dll", ScriptAssemblies + "Game.Core.dll" },
+                result);
+        }
+
+        [Test]
         public void Filter_BclExtensions_Removed()
         {
             const string Pack = "/Unity/Resources/Scripting/BCLExtensions/TargetingPacks/netstandard2.1/ref/";
