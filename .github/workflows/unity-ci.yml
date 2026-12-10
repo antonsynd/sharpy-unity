@@ -127,11 +127,15 @@ jobs:
           # 6000.7 images are published only under image version 4
           # (ubuntu-6000.7.0f1-linux-il2cpp-4); the action defaults to 3.
           containerRegistryImageVersion: 4
+          # Pinned: "latest" is resolved through the GitHub API on every run,
+          # which can answer 403 (rate limit) and fail the job before Unity starts.
+          cliVersion: v0.1.77
           githubToken: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload test results
         uses: actions/upload-artifact@v4
-        if: always()
+        # No artifacts path when the runner failed before Unity started.
+        if: always() && steps.tests.outputs.artifactsPath != ''
         with:
           name: Test Results (EditMode)
           path: ${{ steps.tests.outputs.artifactsPath }}
