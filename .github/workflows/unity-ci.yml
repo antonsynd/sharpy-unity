@@ -124,6 +124,9 @@ jobs:
           projectPath: ./
           testMode: EditMode
           unityVersion: 6000.7.0f1
+          # 6000.7 images are published only under image version 4
+          # (ubuntu-6000.7.0f1-linux-il2cpp-4); the action defaults to 3.
+          containerRegistryImageVersion: 4
           githubToken: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload test results
