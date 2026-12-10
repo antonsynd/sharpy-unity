@@ -130,6 +130,10 @@ jobs:
           # Pinned: "latest" is resolved through the GitHub API on every run,
           # which can answer 403 (rate limit) and fail the job before Unity starts.
           cliVersion: v0.1.77
+          # Coverage is unused here, and the com.unity.testtools.codecoverage the
+          # action installs does not compile on 6000.7 (CS0619: TreeView is
+          # obsolete as an error), which aborts the run before any test.
+          coverageEnabled: false
           githubToken: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload test results
