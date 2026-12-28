@@ -106,7 +106,7 @@ namespace Sharpy.Unity.Editor.Tests
         // #14: the C# generated from the last good .spy still makes the old
         // call, so Unity's build fails until sharpyc has seen the new assembly.
         [UnityTest]
-        [Timeout(600000)]
+        [Timeout(300000)]
         public IEnumerator ChangedSignatureAndCaller_InOneStep_CompileByThemselves()
         {
             if (!Application.isBatchMode)
@@ -140,12 +140,18 @@ namespace Sharpy.Unity.Editor.Tests
             WriteNative("int n, int more", "n * 2 + more");
             WriteSpy("4, 1");
             AssetDatabase.Refresh();
-            yield return null;
+
+            // The test framework holds this lock, and Unity does not start a
+            // script build under it. WaitForDomainReload releases it too, but
+            // throws when the build fails.
+            EditorApplication.UnlockReloadAssemblies();
 
             while (EditorApplication.isCompiling)
             {
                 yield return null;
             }
+
+            EditorApplication.LockReloadAssemblies();
 
             Debug.Log("[probe] after the change: " + Describe());
             Assert.IsTrue(EditorUtility.scriptCompilationFailed, "the old generated call breaks the build. " + Describe());
