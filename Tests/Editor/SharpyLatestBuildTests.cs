@@ -34,9 +34,9 @@ namespace Sharpy.Unity.Editor.Tests
             File.SetLastWriteTimeUtc(root + "/" + path, new DateTime(2026, 1, 1, 0, minute, 0, DateTimeKind.Utc));
         }
 
-        private string Find(string path)
+        private string Find(string path, int buildTarget = 24, bool debug = false)
         {
-            return SharpyLatestBuild.Find(root, path).Replace(root + "/", "");
+            return SharpyLatestBuild.Find(root, path, buildTarget, debug).Replace(root + "/", "");
         }
 
         [Test]
@@ -87,15 +87,19 @@ namespace Sharpy.Unity.Editor.Tests
             Assert.AreEqual(Published, Find(Published));
         }
 
-        // Release and debug code optimization build into different folders.
+        // Each target and code optimization mode builds into its own folder.
         [Test]
-        public void Find_TwoEditorBuilds_TheNewest()
+        public void Find_OtherTargetOrMode_Ignored()
         {
             Put(Published, 1);
             Put(Dag + "Native.dll", 2);
             Put("Library/Bee/artifacts/2400b0aEDbg.dag/Native.dll", 3);
+            Put("Library/Bee/artifacts/1300b0aE.dag/Native.dll", 4);
 
-            Assert.AreEqual("Library/Bee/artifacts/2400b0aEDbg.dag/Native.dll", Find(Published));
+            Assert.AreEqual(Dag + "Native.dll", Find(Published));
+            Assert.AreEqual("Library/Bee/artifacts/2400b0aEDbg.dag/Native.dll", Find(Published, debug: true));
+            Assert.AreEqual("Library/Bee/artifacts/1300b0aE.dag/Native.dll", Find(Published, buildTarget: 13));
+            Assert.AreEqual(Published, Find(Published, buildTarget: 2));
         }
 
         [Test]

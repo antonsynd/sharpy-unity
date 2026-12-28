@@ -172,27 +172,25 @@ namespace Sharpy.Unity.Editor
 
             Dictionary<string, string> spyGuids = ResolveSpyGuids(root, spyAssets);
 
-            // From here on spyAssets also holds the sources outside Assets/,
-            // under their stand-in asset paths.
+            // The sources outside Assets/ go by stand-in asset paths.
             List<string> modulePaths = ToAbsolute(root, settings.AdditionalModulePaths);
             SharpyExternalSources external = SharpyExternalSources.Find(root, modulePaths, spyAssets);
+            var allSources = new List<string>(spyAssets);
 
             foreach (string asset in external.Assets)
             {
-                spyAssets.Add(asset);
-                spyGuids[asset] = SharpyExternalSources.GuidSource(asset);
+                allSources.Add(asset);
+                spyGuids[asset] = ExternalGuid(external.FullPath(asset), asset, spyGuids.Values);
             }
 
-            // Unity's half-written files while it compiles are no use.
-            Func<string, string> latestBuild = path =>
-                EditorApplication.isCompiling ? path : SharpyLatestBuild.Find(root, path);
+            Func<string, string> latestBuild = LatestBuild(root);
             List<string> references = ToAbsolute(root, SharpyReferenceProvider.GetReferences(settings, latestBuild));
 
             string sourceCopy = root + "/" + LibraryFolder + "/" + SourceCopyFolderName;
             string ProjectText(List<string> referencePaths) => SharpyProjectFile.Build(
                 settings.RootNamespace,
                 new[] { external.Any ? SourceCopyFolderName + "/**/*.spy" : SourceGlob },
-                external.Any ? external.ModulePathsInCopy(sourceCopy, modulePaths) : modulePaths,
+                external.Any ? external.ModulePathsInCopy.ConvertAll(path => sourceCopy + "/" + path) : modulePaths,
                 referencePaths,
                 external.Any ? SourceCopyFolderName : SourceRoot);
 
@@ -210,9 +208,9 @@ namespace Sharpy.Unity.Editor
             string fingerprint = SharpyFingerprint.Compute(
                 ProjectText(references),
                 CompilerVersion(settings),
-                SyncSettings(settings),
+                SyncSettings(settings, external),
                 referenceIdentities,
-                HashSources(external, spyAssets, spyGuids));
+                HashSources(external, allSources, spyGuids));
 
             bool upToDate = !force && SharpyFingerprint.IsUpToDate(
                 File.Exists(fingerprintPath) ? File.ReadAllText(fingerprintPath) : null,
@@ -244,7 +242,8 @@ namespace Sharpy.Unity.Editor
 
             string projectText = ProjectText(references.ConvertAll(path => latestBuild(path)));
 
-            if (NeedsCompiler(spyAssets) && !BuildProject(root, settings, projectText, spyAssets, external, staged))
+            if (LogMissing(external)
+                || (NeedsCompiler(allSources) && !BuildProject(root, settings, projectText, allSources, external, staged)))
             {
                 // Includes a missing compiler or a timeout (-1): retrying those
                 // on every focus would block the editor each time. Installing
@@ -256,7 +255,7 @@ namespace Sharpy.Unity.Editor
 
             SessionState.EraseString(LastFailedFingerprintKey);
 
-            var warnings = MissingOutputWarnings(spyAssets, staged.Keys);
+            var warnings = MissingOutputWarnings(allSources, staged.Keys);
             Dictionary<string, string> scriptClasses = SharpyScriptClasses.Find(staged, IsUnityObjectType, warnings);
             Dictionary<string, string> paths = SharpyGeneratedFolderManager.GeneratedRelativePaths(
                 staged.Keys, scriptClasses, warnings);
@@ -327,6 +326,57 @@ namespace Sharpy.Unity.Editor
             return true;
         }
 
+        // A sync without the folder's sources would delete their scripts.
+        private static bool LogMissing(SharpyExternalSources external)
+        {
+            foreach (string folder in external.Missing)
+            {
+                Debug.LogError($"[Sharpy] The Additional Module Path {folder} does not exist, so nothing was compiled. "
+                    + "Restore the folder, or remove it in Project Settings > Sharpy.");
+            }
+
+            return external.Missing.Count > 0;
+        }
+
+        // The file sharpyc reads for a reference.
+        private static Func<string, string> LatestBuild(string root)
+        {
+            // Unity may be writing its build folder.
+            if (EditorApplication.isCompiling)
+            {
+                return path => path;
+            }
+
+            int target = (int)EditorUserBuildSettings.activeBuildTarget;
+            bool debug = CompilationPipeline.codeOptimization == CodeOptimization.Debug;
+
+            return path =>
+            {
+                string name = Path.GetFileNameWithoutExtension(path);
+
+                // An assembly that was removed can still have an old build.
+                return name.StartsWith("Assembly-CSharp", StringComparison.OrdinalIgnoreCase)
+                    || CompilationPipeline.GetAssemblyDefinitionFilePathFromAssemblyName(name) != null
+                        ? SharpyLatestBuild.Find(root, path, target, debug)
+                        : path;
+            };
+        }
+
+        /// <summary>
+        /// What the GUID of a generated script derives from for a .spy outside
+        /// Assets/: the GUID in its .meta (a package in Packages/, another Unity
+        /// project), or its stand-in path when it has none, or one that
+        /// another source has too (a folder copied with its .meta files).
+        /// </summary>
+        internal static string ExternalGuid(string path, string standInAsset, ICollection<string> taken)
+        {
+            return File.Exists(path + ".meta")
+                && SharpyGeneratedMeta.TryReadGuid(File.ReadAllText(path + ".meta"), out string guid)
+                && !taken.Contains(guid)
+                    ? guid
+                    : SharpyExternalSources.GuidSource(standInAsset);
+        }
+
         // Writes the .spyproj, runs sharpyc into a clean staging folder, logs
         // its diagnostics, and on success reads the staged C# keyed by .spy asset.
         private static bool BuildProject(
@@ -353,6 +403,11 @@ namespace Sharpy.Unity.Editor
             if (Directory.Exists(stagingDir))
             {
                 Directory.Delete(stagingDir, true);
+            }
+
+            foreach (string folder in external.Unreadable)
+            {
+                Debug.LogWarning($"[Sharpy] Could not read {folder}; its .spy files are not compiled.");
             }
 
             if (external.Any)
@@ -669,9 +724,12 @@ namespace Sharpy.Unity.Editor
         }
 
         // Settings the sync applies after sharpyc, which the spyproj does not hold.
-        private static string SyncSettings(SharpySettings settings)
+        private static string SyncSettings(SharpySettings settings, SharpyExternalSources external)
         {
-            return $"{NormalizeFolder(settings.GeneratedOutputPath)}|sourceMappedErrors={settings.SourceMappedErrors}";
+            string text = $"{NormalizeFolder(settings.GeneratedOutputPath)}|sourceMappedErrors={settings.SourceMappedErrors}";
+
+            // A failed compile is tried again once the folder is there.
+            return external.Missing.Count == 0 ? text : text + "|missing=" + string.Join("|", external.Missing);
         }
 
         // A .spy's GUID is part of its entry: a GUID that only appears after

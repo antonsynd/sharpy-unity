@@ -9,16 +9,17 @@ namespace Sharpy.Unity.Editor
     /// <summary>
     /// The .spy files in Additional Module Paths outside <c>Assets/</c>.
     /// sharpyc only imports a module that is a source of the project (SPY0313)
-    /// and refuses sources outside the source root, so a project that has such
-    /// files is compiled from a copy that merges them with <c>Assets/</c>:
-    /// <c>Shared/pkg/helper.spy</c>, found through the module path
-    /// <c>Shared</c>, is compiled as if it were <c>Assets/pkg/helper.spy</c>.
-    /// That stand-in path is what the rest of the compile knows it by; it is
-    /// imported as <c>pkg.helper</c> either way. File system only.
+    /// and refuses sources outside the source root, so a project with such a
+    /// path is compiled from a copy of <c>Assets/</c> that also has each of the
+    /// folders, as <c>External/&lt;folder name&gt;/</c>, and names that as the module
+    /// path. The rest of the compile knows <c>Shared/pkg/helper.spy</c> by its
+    /// stand-in asset path, <c>Assets/External/Shared/pkg/helper.spy</c>. File
+    /// system only.
     /// </summary>
     internal sealed class SharpyExternalSources
     {
         private const string AssetsPrefix = "Assets/";
+        internal const string CopiesFolder = "External/";
 
         private readonly string root;
 
@@ -34,61 +35,158 @@ namespace Sharpy.Unity.Editor
         /// <summary>The stand-in asset paths, sorted.</summary>
         public ICollection<string> Assets => files.Keys;
 
+        /// <summary>Whether the project has to be compiled from the copy.</summary>
         public bool Any => files.Count > 0;
 
-        /// <summary>
-        /// Every .spy under the module paths that is not already in the project.
-        /// A module that <c>Assets/</c> or an earlier module path also has is
-        /// left out: sharpyc searches in that order.
-        /// </summary>
+        /// <summary>The module paths, in order, relative to the copy's root.</summary>
+        public List<string> ModulePathsInCopy { get; } = new List<string>();
+
+        /// <summary>Module paths outside <c>Assets/</c> that do not exist.</summary>
+        public List<string> Missing { get; } = new List<string>();
+
+        /// <summary>Folders that could not be read, whose .spy files are left out.</summary>
+        public List<string> Unreadable { get; } = new List<string>();
+
+        /// <summary>Every .spy under the module paths outside <c>Assets/</c>.</summary>
         /// <param name="root">Unity project root, '/' separators, no trailing one.</param>
-        /// <param name="modulePaths">Absolute folders; missing ones are skipped.</param>
+        /// <param name="modulePaths">Absolute folders.</param>
         /// <param name="spyAssets">The .spy files under <c>Assets/</c>, as asset paths.</param>
         public static SharpyExternalSources Find(
             string root, IEnumerable<string> modulePaths, IEnumerable<string> spyAssets)
         {
             var sources = new SharpyExternalSources(root);
-            var taken = new HashSet<string>(spyAssets, StringComparer.OrdinalIgnoreCase);
+            List<string> folders = new List<string>(modulePaths).ConvertAll(Normalize);
+            var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var assets = new List<string>(spyAssets);
 
-            foreach (string modulePath in modulePaths)
+            foreach (string folder in folders)
             {
-                string folder = Normalize(modulePath);
-
-                if (!Directory.Exists(folder) || SharpyProjectCompiler.IsUnderFolder(folder + "/", root + "/Assets"))
+                if (IsIn(folder, root + "/Assets") || names.ContainsKey(folder))
                 {
                     continue;
                 }
 
-                // A module path can contain the whole Unity project, whose
-                // Library/ holds this class's own copy and other packages'
-                // sources; one inside it (Library/PackageCache/...) is meant.
-                bool inLibrary = SharpyProjectCompiler.IsUnderFolder(folder + "/", root + "/Library");
-
-                string[] found = Directory.GetFiles(folder, "*.spy", SearchOption.AllDirectories);
-                Array.Sort(found, StringComparer.Ordinal);
-
-                foreach (string file in found)
+                if (!Directory.Exists(folder))
                 {
-                    string path = Normalize(file);
+                    sources.Missing.Add(folder);
+                }
+                else if (Outermost(folder, folders, root) == folder)
+                {
+                    names[folder] = UnusedName(folder, names.Values, assets);
+                    sources.AddFiles(folder, AssetsPrefix + names[folder]);
+                }
+            }
 
-                    // Windows also matches "*.spy" against longer extensions.
-                    if (!path.EndsWith(".spy", StringComparison.OrdinalIgnoreCase)
-                        || SharpyProjectCompiler.IsUnderFolder(path, root + "/Assets")
-                        || (!inLibrary && SharpyProjectCompiler.IsUnderFolder(path, root + "/Library")))
-                    {
-                        continue;
-                    }
+            foreach (string folder in folders)
+            {
+                if (IsIn(folder, root + "/Assets"))
+                {
+                    sources.ModulePathsInCopy.Add(folder.Substring(root.Length + "/Assets".Length).TrimStart('/'));
+                    continue;
+                }
 
-                    string asset = AssetsPrefix + path.Substring(folder.TrimEnd('/').Length + 1);
+                // One inside another is a second way to import the same
+                // modules, not a second copy of them.
+                string outermost = Outermost(folder, folders, root);
 
-                    if (taken.Add(asset))
-                    {
-                        sources.files[asset] = path;
-                    }
+                if (names.TryGetValue(outermost, out string name))
+                {
+                    sources.ModulePathsInCopy.Add(name + folder.Substring(outermost.Length));
                 }
             }
 
             return sources;
+        }
+
+        // The module path outside Assets/ that already covers the folder. One
+        // around the project does not cover its Library/ (see AddFiles).
+        private static string Outermost(string folder, List<string> folders, string root)
+        {
+            string result = folder;
+
+            foreach (string other in folders)
+            {
+                if (SharpyProjectCompiler.IsUnderFolder(result, other)
+                    && !IsIn(other, root + "/Assets")
+                    && (IsIn(other, root + "/Library") || !IsIn(folder, root + "/Library")))
+                {
+                    result = other;
+                }
+            }
+
+            return result;
+        }
+
+        // External/Shared, or External/Shared_2 when that is taken by another
+        // module path or a folder in Assets/.
+        private static string UnusedName(string folder, ICollection<string> used, List<string> assets)
+        {
+            string baseName = CopiesFolder + (folder.EndsWith(":") || folder.Length == 0 ? "Root" : Path.GetFileName(folder));
+            string name = baseName;
+
+            for (int i = 2; IsUsed(name, used, assets); i++)
+            {
+                name = baseName + "_" + i;
+            }
+
+            return name;
+        }
+
+        private static bool IsUsed(string name, ICollection<string> used, List<string> assets)
+        {
+            foreach (string other in used)
+            {
+                if (string.Equals(other, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return assets.Exists(asset => SharpyProjectCompiler.IsUnderFolder(asset, AssetsPrefix + name));
+        }
+
+        private void AddFiles(string folder, string standInFolder)
+        {
+            string[] found;
+            string[] subfolders;
+
+            try
+            {
+                found = Directory.GetFiles(folder + "/", "*.spy");
+                subfolders = Directory.GetDirectories(folder + "/");
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException || ex is IOException)
+            {
+                Unreadable.Add(folder);
+                return;
+            }
+
+            foreach (string file in found)
+            {
+                // Windows also matches "*.spy" against longer extensions.
+                if (file.EndsWith(".spy", StringComparison.OrdinalIgnoreCase))
+                {
+                    string name = Path.GetFileName(file);
+                    files[standInFolder + "/" + name] = folder + "/" + name;
+                }
+            }
+
+            // A Unity project's Library/ holds copies: packages, and this class's own.
+            bool isThisProject = string.Equals(folder, root, StringComparison.OrdinalIgnoreCase);
+            bool isUnityProject = isThisProject || Directory.Exists(folder + "/ProjectSettings");
+
+            foreach (string subfolder in subfolders)
+            {
+                string name = Path.GetFileName(subfolder);
+
+                if ((isUnityProject && string.Equals(name, "Library", StringComparison.OrdinalIgnoreCase))
+                    || (isThisProject && string.Equals(name, "Assets", StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+
+                AddFiles(folder + "/" + name, standInFolder + "/" + name);
+            }
         }
 
         public bool Contains(string spyAsset)
@@ -103,18 +201,17 @@ namespace Sharpy.Unity.Editor
         }
 
         /// <summary>
-        /// What a generated script's GUID derives from, in place of the .spy's
-        /// own GUID, which a file Unity does not import has not got. The same
-        /// on every machine.
+        /// What a generated script's GUID derives from when the .spy has no
+        /// .meta file: its stand-in path, the same on every machine.
         /// </summary>
         public static string GuidSource(string standInAsset)
         {
-            return "module-path:" + standInAsset.Substring(AssetsPrefix.Length);
+            return "module-path:" + standInAsset.Substring((AssetsPrefix + CopiesFolder).Length);
         }
 
         /// <summary>
         /// Replaces <paramref name="copyDir"/> with a copy of all the sources
-        /// under one root, which is laid out like <c>Assets/</c>.
+        /// under one root, laid out by their asset paths.
         /// </summary>
         public void CopyAll(string copyDir, IEnumerable<string> spyAssets)
         {
@@ -131,29 +228,6 @@ namespace Sharpy.Unity.Editor
                 // compile could not delete the copy.
                 File.WriteAllBytes(target, File.ReadAllBytes(FullPath(asset)));
             }
-        }
-
-        /// <summary>
-        /// The module paths as the copy has them: a folder inside
-        /// <c>Assets/</c> moves with it, and one outside is merged into the
-        /// source root, which sharpyc always searches.
-        /// </summary>
-        public List<string> ModulePathsInCopy(string copyDir, IEnumerable<string> modulePaths)
-        {
-            var result = new List<string>();
-            string assetsDir = root + "/" + AssetsPrefix;
-
-            foreach (string modulePath in modulePaths)
-            {
-                string folder = Normalize(modulePath) + "/";
-
-                if (folder.StartsWith(assetsDir, StringComparison.OrdinalIgnoreCase))
-                {
-                    result.Add((copyDir + "/" + folder.Substring(assetsDir.Length)).TrimEnd('/'));
-                }
-            }
-
-            return result;
         }
 
         /// <summary>
@@ -201,6 +275,11 @@ namespace Sharpy.Unity.Editor
             }
 
             return warning;
+        }
+
+        private static bool IsIn(string path, string folder)
+        {
+            return SharpyProjectCompiler.IsUnderFolder(path + "/", folder);
         }
 
         private static string Normalize(string path)

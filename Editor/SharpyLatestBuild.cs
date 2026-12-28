@@ -3,6 +3,7 @@ namespace Sharpy.Unity.Editor
     // Usings are inside the namespace so BCL names (Path, List, Math, ...) win
     // over same-named Sharpy.* root types from the referenced Sharpy.Core.dll.
     using System;
+    using System.Globalization;
     using System.IO;
     using System.Text.RegularExpressions;
 
@@ -20,9 +21,10 @@ namespace Sharpy.Unity.Editor
         internal const string ScriptAssembliesFolder = "Library/ScriptAssemblies";
         internal const string ArtifactsFolder = "Library/Bee/artifacts";
 
-        // "2400b0aE.dag", "1900b0aEDbg.dag"; a player build's has P for E.
+        // The build target's number, then "00b0aE.dag" or "00b0aEDbg.dag";
+        // a player build has P for E.
         private static readonly Regex EditorBuildFolder = new Regex(
-            @"^-?\d+[0-9a-f]{5}E(Dev)?(Dbg)?\.dag$",
+            @"^(-?\d+)[0-9a-f]{5}E(?:Dev)?(Dbg)?\.dag$",
             RegexOptions.CultureInvariant);
 
         /// <summary>
@@ -32,7 +34,9 @@ namespace Sharpy.Unity.Editor
         /// as it is.
         /// </summary>
         /// <param name="root">Unity project root.</param>
-        public static string Find(string root, string path)
+        /// <param name="buildTarget">The active build target's number: another target's build can differ.</param>
+        /// <param name="debug">Whether Unity builds scripts for debugging, which also has its own folder.</param>
+        public static string Find(string root, string path, int buildTarget, bool debug)
         {
             string published = Path.GetFullPath(Path.Combine(root, path)).Replace('\\', '/');
             string artifacts = root + "/" + ArtifactsFolder;
@@ -49,7 +53,11 @@ namespace Sharpy.Unity.Editor
 
             foreach (string folder in Directory.GetDirectories(artifacts))
             {
-                if (!EditorBuildFolder.IsMatch(Path.GetFileName(folder)))
+                Match match = EditorBuildFolder.Match(Path.GetFileName(folder));
+
+                if (!match.Success
+                    || match.Groups[1].Value != buildTarget.ToString(CultureInfo.InvariantCulture)
+                    || match.Groups[2].Success != debug)
                 {
                     continue;
                 }

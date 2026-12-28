@@ -102,10 +102,11 @@ The `<SourceRoot>` property that pins the root at `Assets/` is honoured from sha
 A folder in **Additional Module Paths** is one more place absolute imports are spelled from: with `../Shared`, `../Shared/pkg/helper.spy` is `pkg.helper`. When such a folder lies outside `Assets/`:
 
 - **every** `.spy` in it is compiled with the project, imported or not, so point the setting at a folder that holds only what the project needs;
-- each file is treated as if it were at the same path under `Assets/`: it generates `Assets/SharpyGenerated/pkg/helper.cs` in the namespace `SharpyScripts.Pkg.Helper`. If `Assets/` or an earlier module path has a file at that path, that one is used instead;
+- the folder is treated as if it were `Assets/External/Shared` (its own name; `Shared_2` when that is taken): the file generates `Assets/SharpyGenerated/External/Shared/pkg/helper.cs` in the namespace `SharpyScripts.External.Shared.Pkg.Helper`;
+- a folder that does not exist fails the compile, so its generated scripts are not deleted;
 - `sharpyc` accepts only sources under one root, so the project is compiled from a copy of all sources in `Library/Sharpy/src`. Errors and `#line` directives name the original files;
 - an edit there is noticed when the editor regains focus, because Unity does not import those files;
-- a component script's GUID derives from its path in the folder, so moving the file breaks scene references to it.
+- a component script's GUID derives from the `.spy.meta` file when there is one, as in a package under `Packages/`. Otherwise it derives from the file's path in the folder, and moving the file breaks scene references to it.
 
 ### References
 
