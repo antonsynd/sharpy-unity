@@ -67,7 +67,9 @@ namespace Sharpy.Unity.Editor
         /// <summary>
         /// The references for a project compile: the derived Unity references
         /// when <see cref="SharpySettings.AutoUnityReferences"/> is on, then
-        /// <see cref="SharpySettings.AdditionalReferences"/>. Paths are absolute.
+        /// <see cref="SharpySettings.AdditionalReferences"/>, moved where needed
+        /// so each comes after the assemblies it references
+        /// (<see cref="SharpyReferenceOrder"/>). Derived paths are absolute.
         /// </summary>
         public static List<string> GetReferences(SharpySettings settings)
         {
@@ -85,13 +87,14 @@ namespace Sharpy.Unity.Editor
 
             foreach (string extra in additionalReferences)
             {
-                if (!string.IsNullOrWhiteSpace(extra) && !references.Contains(extra))
+                // Trimmed here, not only by the compiler: the sort opens the file.
+                if (!string.IsNullOrWhiteSpace(extra) && !references.Contains(extra.Trim()))
                 {
-                    references.Add(extra);
+                    references.Add(extra.Trim());
                 }
             }
 
-            return references;
+            return SharpyReferenceOrder.Sort(references, SharpyReferenceOrder.DependenciesOnDisk);
         }
 
         /// <summary>
