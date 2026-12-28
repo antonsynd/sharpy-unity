@@ -73,27 +73,16 @@ namespace Sharpy.Unity.Editor
         /// </summary>
         public static List<string> GetReferences(SharpySettings settings)
         {
-            return GetReferences(settings, path => path);
-        }
-
-        /// <param name="latestBuild">
-        /// The file to read for a reference (<see cref="SharpyLatestBuild"/>);
-        /// the result still holds the reference's own path.
-        /// </param>
-        internal static List<string> GetReferences(SharpySettings settings, Func<string, string> latestBuild)
-        {
-            return GetReferences(
-                settings.AutoUnityReferences, settings.ReferenceDenylist, settings.AdditionalReferences, latestBuild);
+            return GetReferences(settings.AutoUnityReferences, settings.ReferenceDenylist, settings.AdditionalReferences);
         }
 
         internal static List<string> GetReferences(
             bool autoUnityReferences,
             IEnumerable<string> userDenylist,
-            IEnumerable<string> additionalReferences,
-            Func<string, string> latestBuild)
+            IEnumerable<string> additionalReferences)
         {
             var references = autoUnityReferences
-                ? DeriveUnityReferences(userDenylist, latestBuild)
+                ? DeriveUnityReferences(userDenylist)
                 : new List<string>();
 
             foreach (string extra in additionalReferences)
@@ -105,8 +94,7 @@ namespace Sharpy.Unity.Editor
                 }
             }
 
-            return SharpyReferenceOrder.Sort(
-                references, path => SharpyAssemblyMetadata.DependenciesOnDisk(latestBuild(path)));
+            return SharpyReferenceOrder.Sort(references, SharpyAssemblyMetadata.DependenciesOnDisk);
         }
 
         /// <summary>
@@ -164,12 +152,6 @@ namespace Sharpy.Unity.Editor
         /// </summary>
         public static List<string> DeriveUnityReferences(IEnumerable<string> userDenylist)
         {
-            return DeriveUnityReferences(userDenylist, path => path);
-        }
-
-        private static List<string> DeriveUnityReferences(
-            IEnumerable<string> userDenylist, Func<string, string> latestBuild)
-        {
             var editorDependent = EditorDependentAssemblyPaths();
             var usable = new List<string>();
 
@@ -182,7 +164,7 @@ namespace Sharpy.Unity.Editor
                 }
             }
 
-            return Filter(ExistingOnly(usable, path => File.Exists(latestBuild(path))), userDenylist);
+            return Filter(ExistingOnly(usable, File.Exists), userDenylist);
         }
 
         /// <summary>

@@ -415,7 +415,7 @@ namespace Sharpy.Unity.Editor.Tests
         [Test]
         public void GetReferences_AutoOff_ReturnsOnlyAdditionalReferences()
         {
-            var references = SharpyReferenceProvider.GetReferences(false, null, new[] { " /abs/Extra.dll", " " }, path => path);
+            var references = SharpyReferenceProvider.GetReferences(false, null, new[] { " /abs/Extra.dll", " " });
 
             CollectionAssert.AreEqual(new[] { "/abs/Extra.dll" }, references);
         }
@@ -424,7 +424,7 @@ namespace Sharpy.Unity.Editor.Tests
         [Test]
         public void GetReferences_AutoOn_DependenciesFirst()
         {
-            List<string> names = SharpyReferenceProvider.GetReferences(true, null, new string[0], path => path)
+            List<string> names = SharpyReferenceProvider.GetReferences(true, null, new string[0])
                 .ConvertAll(Path.GetFileNameWithoutExtension);
 
             int textRendering = names.IndexOf("UnityEngine.TextRenderingModule");
@@ -436,7 +436,7 @@ namespace Sharpy.Unity.Editor.Tests
         public void GetReferences_AutoOn_DerivedThenAdditional()
         {
             var references = SharpyReferenceProvider.GetReferences(
-                true, new[] { "UnityEngine.AudioModule" }, new[] { "/abs/Extra.dll" }, path => path);
+                true, new[] { "UnityEngine.AudioModule" }, new[] { "/abs/Extra.dll" });
 
             Assert.IsTrue(references.Exists(p => Path.GetFileName(p) == "UnityEngine.CoreModule.dll"));
             Assert.IsFalse(references.Exists(p => Path.GetFileName(p) == "UnityEngine.AudioModule.dll"), "user denylist applied");

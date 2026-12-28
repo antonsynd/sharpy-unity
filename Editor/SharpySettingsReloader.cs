@@ -23,14 +23,19 @@ namespace Sharpy.Unity.Editor
             if (!Application.isBatchMode)
             {
                 EditorApplication.delayCall += SharpyProjectCompiler.CompileIfStale;
-                CompilationPipeline.compilationFinished += _ => EditorApplication.delayCall += CompileAfterFailedBuild;
+                CheckAfterFailedBuilds();
             }
         }
 
         // A successful build of the C# scripts ends in a domain reload, which
-        // checks anyway. A failed one can still have built an assembly a .spy
+        // checks anyway. A failed one can still have rebuilt an assembly a .spy
         // calls, and wait for the C# generated from that .spy to change (#14).
-        internal static void CompileAfterFailedBuild()
+        internal static void CheckAfterFailedBuilds()
+        {
+            CompilationPipeline.compilationFinished += _ => EditorApplication.delayCall += CompileAfterFailedBuild;
+        }
+
+        private static void CompileAfterFailedBuild()
         {
             if (EditorUtility.scriptCompilationFailed)
             {

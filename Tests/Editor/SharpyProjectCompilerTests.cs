@@ -2,23 +2,11 @@ namespace Sharpy.Unity.Editor.Tests
 {
     // Usings are inside the namespace so BCL names (Path, List, Math, ...) win
     // over same-named Sharpy.* root types from the referenced Sharpy.Core.dll.
-    using System;
     using System.Collections.Generic;
     using NUnit.Framework;
 
     public class SharpyProjectCompilerTests
     {
-        [Test]
-        public void Remember_AsksOncePerPath()
-        {
-            int asked = 0;
-            Func<string, string> find = SharpyProjectCompiler.Remember(path => path + ++asked);
-
-            Assert.AreEqual("a1", find("a"));
-            Assert.AreEqual("b2", find("b"));
-            Assert.AreEqual("a1", find("a"));
-        }
-
         [Test]
         public void NeedsCompiler_NoSources_False()
         {

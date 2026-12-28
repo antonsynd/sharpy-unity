@@ -104,7 +104,8 @@ namespace Sharpy.Unity.Editor.Tests
         }
 
         // #14: the C# generated from the last good .spy still makes the old
-        // call, so Unity's build fails until sharpyc has seen the new assembly.
+        // call, so Unity's build fails, and without a domain reload nothing
+        // else checks the .spy against the rebuilt assembly.
         [UnityTest]
         [Timeout(300000)]
         public IEnumerator ChangedSignatureAndCaller_InOneStep_CompileByThemselves()
@@ -137,6 +138,8 @@ namespace Sharpy.Unity.Editor.Tests
             Debug.Log("[probe] working state: " + Describe());
             Assert.AreEqual(108, Run(), Describe());
 
+            // The editor does this on load, except in batch mode.
+            SharpySettingsReloader.CheckAfterFailedBuilds();
             WriteNative("int n, int more", "n * 2 + more");
             WriteSpy("4, 1");
             AssetDatabase.Refresh();
@@ -146,7 +149,7 @@ namespace Sharpy.Unity.Editor.Tests
             // throws when the build fails.
             EditorApplication.UnlockReloadAssemblies();
 
-            while (EditorApplication.isCompiling)
+            while (EditorApplication.isCompiling && !EditorUtility.scriptCompilationFailed)
             {
                 yield return null;
             }
@@ -156,9 +159,13 @@ namespace Sharpy.Unity.Editor.Tests
             Debug.Log("[probe] after the change: " + Describe());
             Assert.IsTrue(EditorUtility.scriptCompilationFailed, "the old generated call breaks the build. " + Describe());
 
-            // What compilationFinished starts outside batch mode.
-            SharpySettingsReloader.CompileAfterFailedBuild();
-            Debug.Log("[probe] after the retry: " + Describe());
+            for (int i = 0; i < 100 && !File.ReadAllText(Generated).Contains("4, 1"); i++)
+            {
+                yield return null;
+            }
+
+            Debug.Log("[probe] after the check: " + Describe());
+            StringAssert.Contains("4, 1", File.ReadAllText(Generated), "the check started by itself");
             yield return new WaitForDomainReload();
 
             LogAssert.ignoreFailingMessages = true;

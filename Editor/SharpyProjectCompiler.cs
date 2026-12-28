@@ -183,15 +183,14 @@ namespace Sharpy.Unity.Editor
                 spyGuids[asset] = ExternalGuid(external.FullPath(asset), asset, spyGuids.Values);
             }
 
-            Func<string, string> latestBuild = LatestBuild(root);
-            List<string> references = ToAbsolute(root, SharpyReferenceProvider.GetReferences(settings, latestBuild));
+            List<string> references = ToAbsolute(root, SharpyReferenceProvider.GetReferences(settings));
 
             string sourceCopy = root + "/" + LibraryFolder + "/" + SourceCopyFolderName;
-            string ProjectText(List<string> referencePaths) => SharpyProjectFile.Build(
+            string projectText = SharpyProjectFile.Build(
                 settings.RootNamespace,
                 new[] { external.Any ? SourceCopyFolderName + "/**/*.spy" : SourceGlob },
                 external.Any ? external.ModulePathsInCopy.ConvertAll(path => sourceCopy + "/" + path) : modulePaths,
-                referencePaths,
+                references,
                 external.Any ? SourceCopyFolderName : SourceRoot);
 
             string fingerprintPath = root + "/" + LibraryFolder + "/" + FingerprintFileName;
@@ -200,13 +199,11 @@ namespace Sharpy.Unity.Editor
                 references,
                 EditorApplication.applicationContentsPath,
                 Application.unityVersion,
-                path => SharpyAssemblyMetadata.IdentityOnDisk(latestBuild(path)));
+                SharpyAssemblyMetadata.IdentityOnDisk);
             string ownAssemblyIdentity = SharpyReferenceProvider.TakeOwnIdentity(
                 referenceIdentities, OwnAssembly(generatedFolder));
-            // With the references' usual paths: the assembly Unity publishes
-            // after this compile is the one it read, so nothing is stale then.
             string fingerprint = SharpyFingerprint.Compute(
-                ProjectText(references),
+                projectText,
                 CompilerVersion(settings),
                 SyncSettings(settings, external),
                 referenceIdentities,
@@ -239,8 +236,6 @@ namespace Sharpy.Unity.Editor
             }
 
             var staged = new Dictionary<string, string>();
-
-            string projectText = ProjectText(references.ConvertAll(path => latestBuild(path)));
 
             if (LogUnavailable(external)
                 || (NeedsCompiler(allSources) && !BuildProject(root, settings, projectText, allSources, external, staged)))
@@ -341,47 +336,6 @@ namespace Sharpy.Unity.Editor
             }
 
             return external.Missing.Count + external.Unreadable.Count > 0;
-        }
-
-        // The file sharpyc reads for a reference: one answer per path for the
-        // whole compile, so the fingerprint is of what sharpyc is given.
-        private static Func<string, string> LatestBuild(string root)
-        {
-            // Unity may be writing its build folder.
-            if (EditorApplication.isCompiling)
-            {
-                return path => path;
-            }
-
-            int target = (int)EditorUserBuildSettings.activeBuildTarget;
-            bool debug = CompilationPipeline.codeOptimization == CodeOptimization.Debug;
-
-            return Remember(path =>
-            {
-                string name = Path.GetFileNameWithoutExtension(path);
-
-                // An assembly that was removed can still have an old build.
-                return name.StartsWith("Assembly-CSharp", StringComparison.OrdinalIgnoreCase)
-                    || CompilationPipeline.GetAssemblyDefinitionFilePathFromAssemblyName(name) != null
-                        ? SharpyLatestBuild.Find(root, path, target, debug)
-                        : path;
-            });
-        }
-
-        internal static Func<string, string> Remember(Func<string, string> find)
-        {
-            var known = new Dictionary<string, string>(StringComparer.Ordinal);
-
-            return path =>
-            {
-                if (!known.TryGetValue(path, out string result))
-                {
-                    result = find(path);
-                    known[path] = result;
-                }
-
-                return result;
-            };
         }
 
         /// <summary>
