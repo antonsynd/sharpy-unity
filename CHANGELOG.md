@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-28
+
 ### Fixed
 - References are passed to `sharpyc` in dependency order. The old order (script assemblies, then Unity's modules alphabetically) made ordinary code fail: `style.font = font` with "Cannot assign type 'Font' to 'Font'" (SPY0220), and calls into a C# assembly whose public API uses such a module with SPY0909 (#15). Every project recompiles once after the upgrade.
 - A rebuilt C# assembly is noticed: the fingerprint now covers what the referenced script assemblies and plugins declare, and the Unity version. A `.spy` that failed because an asmdef's DLL did not have a new member yet compiles once Unity has rebuilt the DLL, instead of staying stuck until some `.spy` changed (#14). Edits that stay inside existing C# method bodies usually do not start a Sharpy compile.
