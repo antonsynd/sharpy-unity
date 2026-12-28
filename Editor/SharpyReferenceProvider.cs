@@ -94,7 +94,34 @@ namespace Sharpy.Unity.Editor
                 }
             }
 
-            return SharpyReferenceOrder.Sort(references, SharpyReferenceOrder.DependenciesOnDisk);
+            return SharpyReferenceOrder.Sort(references, SharpyAssemblyMetadata.DependenciesOnDisk);
+        }
+
+        /// <summary>
+        /// What the fingerprint knows a compile's references by, besides their
+        /// paths: the Unity version for the assemblies that ship with the
+        /// editor, and <paramref name="identityOf"/> for every other one. A
+        /// script assembly is rebuilt at the same path (#14).
+        /// </summary>
+        /// <param name="editorContentsPath"><c>EditorApplication.applicationContentsPath</c>.</param>
+        internal static Dictionary<string, string> Identities(
+            IEnumerable<string> references,
+            string editorContentsPath,
+            string unityVersion,
+            Func<string, string> identityOf)
+        {
+            string editorFolder = SharpyProjectCompiler.NormalizeFolder(editorContentsPath) + "/";
+            var identities = new Dictionary<string, string> { ["Unity"] = unityVersion };
+
+            foreach (string path in references)
+            {
+                if (!path.Replace('\\', '/').StartsWith(editorFolder, StringComparison.OrdinalIgnoreCase))
+                {
+                    identities[path] = identityOf(path);
+                }
+            }
+
+            return identities;
         }
 
         /// <summary>

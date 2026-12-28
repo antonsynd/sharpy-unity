@@ -16,11 +16,6 @@ namespace Sharpy.Unity.Editor
     /// </summary>
     internal static class SharpyReferenceOrder
     {
-        // By path, for as long as the file stays the same: a compile check runs
-        // on every editor focus, and the modules add up to about 10 MB.
-        private static readonly Dictionary<string, (DateTime Written, long Length, List<string> Names)> Cache =
-            new Dictionary<string, (DateTime Written, long Length, List<string> Names)>(StringComparer.Ordinal);
-
         /// <summary>
         /// <paramref name="paths"/> with dependencies first. Deterministic, and
         /// otherwise in the given order, so the .spyproj text only changes when
@@ -76,33 +71,6 @@ namespace Sharpy.Unity.Editor
             }
 
             return result;
-        }
-
-        /// <summary>
-        /// The names a DLL on disk references; none for a file that is missing,
-        /// locked or not a managed DLL, which then keeps its place.
-        /// </summary>
-        public static List<string> DependenciesOnDisk(string path)
-        {
-            try
-            {
-                var file = new FileInfo(path);
-
-                if (!Cache.TryGetValue(path, out var entry)
-                    || entry.Written != file.LastWriteTimeUtc
-                    || entry.Length != file.Length)
-                {
-                    entry = (file.LastWriteTimeUtc, file.Length,
-                        SharpyAssemblyMetadata.ReferencedAssemblies(File.ReadAllBytes(path)));
-                    Cache[path] = entry;
-                }
-
-                return entry.Names;
-            }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-            {
-                return new List<string>();
-            }
         }
     }
 }

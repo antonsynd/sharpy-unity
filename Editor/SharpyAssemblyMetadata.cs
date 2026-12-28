@@ -4,6 +4,7 @@ namespace Sharpy.Unity.Editor
     // over same-named Sharpy.* root types from the referenced Sharpy.Core.dll.
     using System;
     using System.Collections.Generic;
+    using System.IO;
     using System.Text;
 
     /// <summary>
@@ -14,7 +15,17 @@ namespace Sharpy.Unity.Editor
     /// </summary>
     internal sealed class SharpyAssemblyMetadata
     {
+        private const int MethodDefTable = 0x06;
+        private const int FieldRvaTable = 0x1D;
         private const int AssemblyRefTable = 0x23;
+
+        // By path, for as long as the file stays the same: a compile check runs
+        // on every editor focus, and the modules add up to about 10 MB.
+        private static readonly Dictionary<string, (DateTime Written, long Length, List<string> Value)> DependencyCache =
+            new Dictionary<string, (DateTime Written, long Length, List<string> Value)>(StringComparer.Ordinal);
+
+        private static readonly Dictionary<string, (DateTime Written, long Length, string Value)> IdentityCache =
+            new Dictionary<string, (DateTime Written, long Length, string Value)>(StringComparer.Ordinal);
 
         // The columns of every table up to AssemblyRef: a byte count, a heap
         // (S, G, B), or the kind of row index (see Indexes).
@@ -90,7 +101,9 @@ namespace Sharpy.Unity.Editor
         private readonly int[] rowCounts = new int[64];
         private readonly int heapSizes;
         private readonly int tablesStart;
-        private readonly int stringsStart;
+        private readonly (int Start, int Size) tableStream;
+        private readonly (int Start, int Size) strings;
+        private readonly (int Start, int Size) blobs;
 
         // Finds the table and string streams. Throws ArgumentException, or
         // IndexOutOfRangeException when an offset leads outside the image, for
@@ -120,34 +133,37 @@ namespace Sharpy.Unity.Editor
             int root = FileOffset(Int32(cliHeader + 8), sections, sectionCount);
             int position = root + 16 + Int32(root + 12);
             int streamCount = UInt16(position + 2);
-            int tableStream = 0;
             position += 4;
 
             for (int i = 0; i < streamCount; i++)
             {
-                int start = root + Int32(position);
+                var stream = (root + Int32(position), Int32(position + 4));
                 string name = NullTerminated(position + 8);
 
                 if (name == "#~" || name == "#-")
                 {
-                    tableStream = start;
+                    tableStream = stream;
                 }
                 else if (name == "#Strings")
                 {
-                    stringsStart = start;
+                    strings = stream;
+                }
+                else if (name == "#Blob")
+                {
+                    blobs = stream;
                 }
 
                 position += 8 + ((name.Length + 4) & ~3);
             }
 
-            if (tableStream == 0)
+            if (tableStream.Size == 0)
             {
                 throw new ArgumentException("No metadata tables.");
             }
 
-            heapSizes = image[tableStream + 6];
-            ulong present = BitConverter.ToUInt64(image, tableStream + 8);
-            position = tableStream + 24;
+            heapSizes = image[tableStream.Start + 6];
+            ulong present = BitConverter.ToUInt64(image, tableStream.Start + 8);
+            position = tableStream.Start + 24;
 
             for (int table = 0; table < rowCounts.Length; table++)
             {
@@ -160,6 +176,68 @@ namespace Sharpy.Unity.Editor
 
             // Bit 0x40: four bytes of extra data follow the row counts.
             tablesStart = position + ((heapSizes & 0x40) != 0 ? 4 : 0);
+        }
+
+        /// <summary>
+        /// <see cref="ReferencedAssemblies"/> of a file; none when it is missing
+        /// or locked.
+        /// </summary>
+        public static List<string> DependenciesOnDisk(string path)
+        {
+            return Cached(DependencyCache, path, ReferencedAssemblies, new List<string>());
+        }
+
+        /// <summary><see cref="Identity"/> of a file; "missing" when it is missing or locked.</summary>
+        public static string IdentityOnDisk(string path)
+        {
+            return Cached(IdentityCache, path, Identity, "missing");
+        }
+
+        private static T Cached<T>(
+            Dictionary<string, (DateTime Written, long Length, T Value)> cache,
+            string path,
+            Func<byte[], T> read,
+            T unreadable)
+        {
+            try
+            {
+                var file = new FileInfo(path);
+
+                if (!cache.TryGetValue(path, out var entry)
+                    || entry.Written != file.LastWriteTimeUtc
+                    || entry.Length != file.Length)
+                {
+                    entry = (file.LastWriteTimeUtc, file.Length, read(File.ReadAllBytes(path)));
+                    cache[path] = entry;
+                }
+
+                return entry.Value;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                return unreadable;
+            }
+        }
+
+        /// <summary>
+        /// A hash that changes when what a compiler can see of the DLL does:
+        /// its metadata, without the method bodies, their addresses, string
+        /// literals and the module version id. Many edits inside a C# method
+        /// therefore keep it, and so do not start a Sharpy compile. It can
+        /// change for some that do not matter (a body that calls something
+        /// new), never the reverse. The whole file's hash when
+        /// <paramref name="image"/> is not a managed DLL.
+        /// </summary>
+        public static string Identity(byte[] image)
+        {
+            try
+            {
+                return new SharpyAssemblyMetadata(image).HashMetadata();
+            }
+            catch (Exception ex) when (ex is IndexOutOfRangeException || ex is ArgumentException)
+            {
+                return SharpyFingerprint.Hash(image);
+            }
         }
 
         /// <summary>
@@ -178,14 +256,43 @@ namespace Sharpy.Unity.Editor
             }
         }
 
+        private string HashMetadata()
+        {
+            var metadata = new byte[tableStream.Size + strings.Size + blobs.Size];
+            Buffer.BlockCopy(image, tableStream.Start, metadata, 0, tableStream.Size);
+            Buffer.BlockCopy(image, strings.Start, metadata, tableStream.Size, strings.Size);
+            Buffer.BlockCopy(image, blobs.Start, metadata, tableStream.Size + strings.Size, blobs.Size);
+
+            // Both tables start with an address, which moves with any method body.
+            foreach (int table in new[] { MethodDefTable, FieldRvaTable })
+            {
+                int row = TableStart(table) - tableStream.Start;
+
+                for (int i = 0; i < rowCounts[table]; i++)
+                {
+                    Array.Clear(metadata, row, 4);
+                    row += RowSize(table);
+                }
+            }
+
+            return SharpyFingerprint.Hash(metadata);
+        }
+
+        private int TableStart(int table)
+        {
+            int start = tablesStart;
+
+            for (int i = 0; i < table; i++)
+            {
+                start += rowCounts[i] * RowSize(i);
+            }
+
+            return start;
+        }
+
         private List<string> ReadAssemblyRefs()
         {
-            int row = tablesStart;
-
-            for (int table = 0; table < AssemblyRefTable; table++)
-            {
-                row += rowCounts[table] * RowSize(table);
-            }
+            int row = TableStart(AssemblyRefTable);
 
             // Four version numbers, flags and the public key token come first.
             int nameColumn = 12 + ColumnSize("B");
@@ -194,7 +301,7 @@ namespace Sharpy.Unity.Editor
             for (int i = 0; i < rowCounts[AssemblyRefTable]; i++)
             {
                 int name = ColumnSize("S") == 4 ? Int32(row + nameColumn) : UInt16(row + nameColumn);
-                names.Add(NullTerminated(stringsStart + name));
+                names.Add(NullTerminated(strings.Start + name));
                 row += RowSize(AssemblyRefTable);
             }
 

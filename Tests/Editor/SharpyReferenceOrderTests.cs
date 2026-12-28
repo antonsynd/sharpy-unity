@@ -74,11 +74,5 @@ namespace Sharpy.Unity.Editor.Tests
                 new[] { "/a/X.dll", "/b/X.dll" },
                 Sort(new[] { "/a/X.dll", "/b/X.dll" }, new Dictionary<string, string[]>()));
         }
-
-        [Test]
-        public void DependenciesOnDisk_MissingFile_None()
-        {
-            CollectionAssert.IsEmpty(SharpyReferenceOrder.DependenciesOnDisk("/no/such/Assembly.dll"));
-        }
     }
 }

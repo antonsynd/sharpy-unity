@@ -86,6 +86,9 @@ namespace Sharpy.Unity.Editor
 
         private const string LastFailedFingerprintKey = "Sharpy.LastFailedFingerprint";
 
+        // The failure whose errors, or whose skipping, this domain has logged.
+        private static string reportedFailureKey;
+
         internal enum CompileDecision
         {
             Compile,
@@ -119,7 +122,7 @@ namespace Sharpy.Unity.Editor
 
         /// <summary>
         /// What a failed build is remembered by: its fingerprint (sources,
-        /// settings, and the compiler, including whether it is installed) and
+        /// settings, references, and the compiler, including whether it is installed) and
         /// the timeout, which can turn a timeout into a success without any
         /// other input changing.
         /// </summary>
@@ -163,17 +166,26 @@ namespace Sharpy.Unity.Editor
 
             Dictionary<string, string> spyGuids = ResolveSpyGuids(root, spyAssets);
 
+            List<string> references = ToAbsolute(root, SharpyReferenceProvider.GetReferences(settings));
             string projectText = SharpyProjectFile.Build(
                 settings.RootNamespace,
                 new[] { SourceGlob },
                 ToAbsolute(root, settings.AdditionalModulePaths),
-                ToAbsolute(root, SharpyReferenceProvider.GetReferences(settings)),
+                references,
                 SourceRoot);
 
             string fingerprintPath = root + "/" + LibraryFolder + "/" + FingerprintFileName;
             string generatedDir = root + "/" + generatedFolder;
             string fingerprint = SharpyFingerprint.Compute(
-                projectText, CompilerVersion(settings), SyncSettings(settings), HashSources(root, spyAssets, spyGuids));
+                projectText,
+                CompilerVersion(settings),
+                SyncSettings(settings),
+                SharpyReferenceProvider.Identities(
+                    references,
+                    EditorApplication.applicationContentsPath,
+                    Application.unityVersion,
+                    SharpyAssemblyMetadata.IdentityOnDisk),
+                HashSources(root, spyAssets, spyGuids));
 
             bool upToDate = !force && SharpyFingerprint.IsUpToDate(
                 File.Exists(fingerprintPath) ? File.ReadAllText(fingerprintPath) : null,
@@ -187,6 +199,17 @@ namespace Sharpy.Unity.Editor
                 case CompileDecision.UpToDate:
                     return true;
                 case CompileDecision.KnownFailure:
+                    // Once per domain reload: Unity can have cleared the
+                    // Console since the errors were logged.
+                    if (reportedFailureKey != failureKey)
+                    {
+                        reportedFailureKey = failureKey;
+                        Debug.LogWarning(
+                            "[Sharpy] The last compile of the .spy files failed, and nothing it depends on has changed "
+                            + "since, so it was not repeated. The generated C# is still that of the last successful "
+                            + "compile. Use Assets > Sharpy > Recompile All to see the errors again.");
+                    }
+
                     return false;
             }
 
@@ -198,6 +221,7 @@ namespace Sharpy.Unity.Editor
                 // on every focus would block the editor each time. Installing
                 // the compiler or changing the timeout changes the key.
                 SessionState.SetString(LastFailedFingerprintKey, failureKey);
+                reportedFailureKey = failureKey;
                 return false;
             }
 
@@ -544,7 +568,7 @@ namespace Sharpy.Unity.Editor
         /// Compiles when anything the output depends on changed since the last
         /// successful compile: a .spy edited outside Unity while it was not
         /// focused, SharpySettings.asset edited on disk, a new compiler at the
-        /// custom path. Runs on editor load and when the editor regains focus.
+        /// custom path, a referenced script assembly Unity has just rebuilt. Runs on editor load and when the editor regains focus.
         /// </summary>
         internal static void CompileIfStale()
         {

@@ -8,7 +8,7 @@ namespace Sharpy.Unity.Editor
     /// <summary>
     /// Picks up edits made outside the editor (#12): when the editor loads or
     /// regains focus, re-reads SharpySettings.asset and recompiles if the
-    /// fingerprint of sources, settings and compiler changed.
+    /// fingerprint of sources, settings, references and compiler changed.
     /// </summary>
     [InitializeOnLoad]
     internal static class SharpySettingsReloader

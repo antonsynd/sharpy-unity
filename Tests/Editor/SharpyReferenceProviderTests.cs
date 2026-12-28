@@ -273,6 +273,30 @@ namespace Sharpy.Unity.Editor.Tests
                 result);
         }
 
+        [Test]
+        public void Identities_EditorAssembliesByUnityVersion_OthersByContent()
+        {
+            var identities = SharpyReferenceProvider.Identities(
+                new[]
+                {
+                    "C:\\Unity\\Data\\Managed\\UnityEngine\\UnityEngine.CoreModule.dll",
+                    "C:/Project/Library/ScriptAssemblies/NativeInput.dll",
+                    "C:/Unity/Data2/Plugin.dll",
+                },
+                "C:/Unity/Data",
+                "6000.7.0f1",
+                path => "id of " + Path.GetFileName(path));
+
+            CollectionAssert.AreEquivalent(
+                new Dictionary<string, string>
+                {
+                    ["Unity"] = "6000.7.0f1",
+                    ["C:/Project/Library/ScriptAssemblies/NativeInput.dll"] = "id of NativeInput.dll",
+                    ["C:/Unity/Data2/Plugin.dll"] = "id of Plugin.dll",
+                },
+                identities);
+        }
+
         private static SharpyReferenceProvider.PluginEntry Plugin(string path, bool forPlayer, bool isNative = false)
         {
             return new SharpyReferenceProvider.PluginEntry(path, isNative, forPlayer);
