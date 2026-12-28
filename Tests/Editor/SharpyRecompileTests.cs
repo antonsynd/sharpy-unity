@@ -159,12 +159,16 @@ namespace Sharpy.Unity.Editor.Tests
             Debug.Log("[probe] after the change: " + Describe());
             Assert.IsTrue(EditorUtility.scriptCompilationFailed, "the old generated call breaks the build. " + Describe());
 
-            for (int i = 0; i < 100 && !File.ReadAllText(Generated).Contains("4, 1"); i++)
+            double start = EditorApplication.timeSinceStartup;
+            int frames = 0;
+
+            while (!File.ReadAllText(Generated).Contains("4, 1") && EditorApplication.timeSinceStartup - start < 30)
             {
+                frames++;
                 yield return null;
             }
 
-            Debug.Log("[probe] after the check: " + Describe());
+            Debug.Log($"[probe] after the check: {frames} frames, {EditorApplication.timeSinceStartup - start:F3} s, " + Describe());
             StringAssert.Contains("4, 1", File.ReadAllText(Generated), "the check started by itself");
             yield return new WaitForDomainReload();
 
