@@ -105,7 +105,7 @@ namespace Sharpy.Unity.Editor
         private readonly (int Start, int Size) strings;
         private readonly (int Start, int Size) blobs;
 
-        // Finds the table and string streams. Throws ArgumentException, or
+        // Finds the metadata streams. Throws ArgumentException, or
         // IndexOutOfRangeException when an offset leads outside the image, for
         // anything but a managed DLL.
         private SharpyAssemblyMetadata(byte[] image)
@@ -267,11 +267,12 @@ namespace Sharpy.Unity.Editor
             foreach (int table in new[] { MethodDefTable, FieldRvaTable })
             {
                 int row = TableStart(table) - tableStream.Start;
+                int rowSize = RowSize(table);
 
                 for (int i = 0; i < rowCounts[table]; i++)
                 {
                     Array.Clear(metadata, row, 4);
-                    row += RowSize(table);
+                    row += rowSize;
                 }
             }
 

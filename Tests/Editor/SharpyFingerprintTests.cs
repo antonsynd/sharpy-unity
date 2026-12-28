@@ -29,7 +29,7 @@ namespace Sharpy.Unity.Editor.Tests
         {
             return new Dictionary<string, string>
             {
-                ["Unity"] = "6000.7.0f1",
+                ["/u/UnityEngine.CoreModule.dll"] = "6000.7.0f1",
                 ["/p/Library/ScriptAssemblies/NativeInput.dll"] = nativeInput,
             };
         }

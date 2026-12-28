@@ -50,7 +50,7 @@ namespace Sharpy.Unity.Editor
             return contentHash + " guid=" + (string.IsNullOrEmpty(spyGuid) ? "none" : spyGuid);
         }
 
-        /// <summary>Lowercase hex SHA-256, used for .spy contents and the fingerprint.</summary>
+        /// <summary>Lowercase hex SHA-256.</summary>
         public static string Hash(byte[] bytes)
         {
             using (var sha = SHA256.Create())

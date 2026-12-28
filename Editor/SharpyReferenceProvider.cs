@@ -98,10 +98,10 @@ namespace Sharpy.Unity.Editor
         }
 
         /// <summary>
-        /// What the fingerprint knows a compile's references by, besides their
-        /// paths: the Unity version for the assemblies that ship with the
-        /// editor, and <paramref name="identityOf"/> for every other one. A
-        /// script assembly is rebuilt at the same path (#14).
+        /// What tells one build of each reference from the next, by path: the
+        /// Unity version for the assemblies that ship with the editor,
+        /// <paramref name="identityOf"/> for every other one. A script assembly
+        /// is rebuilt at the same path (#14).
         /// </summary>
         /// <param name="editorContentsPath"><c>EditorApplication.applicationContentsPath</c>.</param>
         internal static Dictionary<string, string> Identities(
@@ -110,18 +110,40 @@ namespace Sharpy.Unity.Editor
             string unityVersion,
             Func<string, string> identityOf)
         {
-            string editorFolder = SharpyProjectCompiler.NormalizeFolder(editorContentsPath) + "/";
-            var identities = new Dictionary<string, string> { ["Unity"] = unityVersion };
+            var identities = new Dictionary<string, string>();
 
             foreach (string path in references)
             {
-                if (!path.Replace('\\', '/').StartsWith(editorFolder, StringComparison.OrdinalIgnoreCase))
-                {
-                    identities[path] = identityOf(path);
-                }
+                identities[path] = SharpyProjectCompiler.IsUnderFolder(path, editorContentsPath)
+                    ? unityVersion
+                    : identityOf(path);
             }
 
             return identities;
+        }
+
+        /// <summary>
+        /// Removes from <paramref name="identities"/> the assembly the generated
+        /// C# compiles into, and returns its identity (null when it is not a
+        /// reference, as Assembly-CSharp never is). With an asmdef over the
+        /// generated folder it is a compile's output as well as an input: in
+        /// the fingerprint, every sync would start a second compile.
+        /// </summary>
+        /// <param name="ownAssembly">CompilationPipeline.GetAssemblyNameFromScriptPath of a generated script.</param>
+        internal static string TakeOwnIdentity(Dictionary<string, string> identities, string ownAssembly)
+        {
+            string ownName = StripDllExtension(ownAssembly ?? string.Empty);
+
+            foreach (string path in identities.Keys)
+            {
+                if (string.Equals(StripDllExtension(Path.GetFileName(path)), ownName, StringComparison.OrdinalIgnoreCase))
+                {
+                    identities.Remove(path, out string identity);
+                    return identity;
+                }
+            }
+
+            return null;
         }
 
         /// <summary>
