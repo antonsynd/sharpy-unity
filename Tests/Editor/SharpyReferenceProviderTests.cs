@@ -367,7 +367,7 @@ namespace Sharpy.Unity.Editor.Tests
         [Test]
         public void GetReferences_AutoOff_ReturnsOnlyAdditionalReferences()
         {
-            var references = SharpyReferenceProvider.GetReferences(false, null, new[] { "/abs/Extra.dll", " " });
+            var references = SharpyReferenceProvider.GetReferences(false, null, new[] { " /abs/Extra.dll", " " });
 
             CollectionAssert.AreEqual(new[] { "/abs/Extra.dll" }, references);
         }

@@ -87,9 +87,10 @@ namespace Sharpy.Unity.Editor
 
             foreach (string extra in additionalReferences)
             {
-                if (!string.IsNullOrWhiteSpace(extra) && !references.Contains(extra))
+                // Trimmed here, not only by the compiler: the sort opens the file.
+                if (!string.IsNullOrWhiteSpace(extra) && !references.Contains(extra.Trim()))
                 {
-                    references.Add(extra);
+                    references.Add(extra.Trim());
                 }
             }
 

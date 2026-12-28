@@ -17,40 +17,39 @@ namespace Sharpy.Unity.Editor
         private const int AssemblyRefTable = 0x23;
 
         // The columns of every table up to AssemblyRef: a byte count, a heap
-        // (S, G, B), "t" + the hex number of the table a plain index points
-        // into, or the name of a coded index.
+        // (S, G, B), or the kind of row index (see Indexes).
         private static readonly string[] Columns =
         {
             /* 00 Module */ "2 S G G G",
             /* 01 TypeRef */ "ResolutionScope S S",
-            /* 02 TypeDef */ "4 S S TypeDefOrRef t04 t06",
-            /* 03 FieldPtr */ "t04",
+            /* 02 TypeDef */ "4 S S TypeDefOrRef Field MethodDef",
+            /* 03 FieldPtr */ "Field",
             /* 04 Field */ "2 S B",
-            /* 05 MethodPtr */ "t06",
-            /* 06 MethodDef */ "4 2 2 S B t08",
-            /* 07 ParamPtr */ "t08",
+            /* 05 MethodPtr */ "MethodDef",
+            /* 06 MethodDef */ "4 2 2 S B Param",
+            /* 07 ParamPtr */ "Param",
             /* 08 Param */ "2 2 S",
-            /* 09 InterfaceImpl */ "t02 TypeDefOrRef",
+            /* 09 InterfaceImpl */ "TypeDef TypeDefOrRef",
             /* 0A MemberRef */ "MemberRefParent S B",
             /* 0B Constant */ "2 HasConstant B",
             /* 0C CustomAttribute */ "HasCustomAttribute CustomAttributeType B",
             /* 0D FieldMarshal */ "HasFieldMarshal B",
             /* 0E DeclSecurity */ "2 HasDeclSecurity B",
-            /* 0F ClassLayout */ "2 4 t02",
-            /* 10 FieldLayout */ "4 t04",
+            /* 0F ClassLayout */ "2 4 TypeDef",
+            /* 10 FieldLayout */ "4 Field",
             /* 11 StandAloneSig */ "B",
-            /* 12 EventMap */ "t02 t14",
-            /* 13 EventPtr */ "t14",
+            /* 12 EventMap */ "TypeDef Event",
+            /* 13 EventPtr */ "Event",
             /* 14 Event */ "2 S TypeDefOrRef",
-            /* 15 PropertyMap */ "t02 t17",
-            /* 16 PropertyPtr */ "t17",
+            /* 15 PropertyMap */ "TypeDef Property",
+            /* 16 PropertyPtr */ "Property",
             /* 17 Property */ "2 S B",
-            /* 18 MethodSemantics */ "2 t06 HasSemantics",
-            /* 19 MethodImpl */ "t02 MethodDefOrRef MethodDefOrRef",
+            /* 18 MethodSemantics */ "2 MethodDef HasSemantics",
+            /* 19 MethodImpl */ "TypeDef MethodDefOrRef MethodDefOrRef",
             /* 1A ModuleRef */ "S",
             /* 1B TypeSpec */ "B",
-            /* 1C ImplMap */ "2 MemberForwarded S t1A",
-            /* 1D FieldRVA */ "4 t04",
+            /* 1C ImplMap */ "2 MemberForwarded S ModuleRef",
+            /* 1D FieldRVA */ "4 Field",
             /* 1E EncLog */ "4 4",
             /* 1F EncMap */ "4",
             /* 20 Assembly */ "4 2 2 2 2 4 B S S",
@@ -59,9 +58,17 @@ namespace Sharpy.Unity.Editor
             /* 23 AssemblyRef */ "2 2 2 2 4 B S S B",
         };
 
-        // Tag bits, then the tables the index can point into.
-        private static readonly Dictionary<string, int[]> CodedIndexes = new Dictionary<string, int[]>
+        // Tag bits, then the tables the index can point into. A plain index
+        // has no tag and one table.
+        private static readonly Dictionary<string, int[]> Indexes = new Dictionary<string, int[]>
         {
+            ["TypeDef"] = new[] { 0, 0x02 },
+            ["Field"] = new[] { 0, 0x04 },
+            ["MethodDef"] = new[] { 0, 0x06 },
+            ["Param"] = new[] { 0, 0x08 },
+            ["Event"] = new[] { 0, 0x14 },
+            ["Property"] = new[] { 0, 0x17 },
+            ["ModuleRef"] = new[] { 0, 0x1A },
             ["TypeDefOrRef"] = new[] { 2, 0x02, 0x01, 0x1B },
             ["HasConstant"] = new[] { 2, 0x04, 0x08, 0x17 },
             ["HasCustomAttribute"] = new[]
@@ -81,64 +88,21 @@ namespace Sharpy.Unity.Editor
 
         private readonly byte[] image;
         private readonly int[] rowCounts = new int[64];
-        private int heapSizes;
-        private int tablesStart;
-        private int stringsStart;
+        private readonly int heapSizes;
+        private readonly int tablesStart;
+        private readonly int stringsStart;
 
+        // Finds the table and string streams. Throws ArgumentException, or
+        // IndexOutOfRangeException when an offset leads outside the image, for
+        // anything but a managed DLL.
         private SharpyAssemblyMetadata(byte[] image)
         {
             this.image = image;
-        }
-
-        /// <summary>
-        /// The simple names of the assemblies a DLL references. Empty when
-        /// <paramref name="image"/> is not a managed DLL.
-        /// </summary>
-        public static List<string> ReferencedAssemblies(byte[] image)
-        {
-            try
-            {
-                var metadata = new SharpyAssemblyMetadata(image);
-                return metadata.ReadHeaders() ? metadata.ReadAssemblyRefs() : new List<string>();
-            }
-            catch (Exception ex) when (ex is IndexOutOfRangeException || ex is ArgumentException || ex is OverflowException)
-            {
-                // Truncated or not a PE file at all: an offset led outside it.
-                return new List<string>();
-            }
-        }
-
-        private List<string> ReadAssemblyRefs()
-        {
-            int row = tablesStart;
-
-            for (int table = 0; table < AssemblyRefTable; table++)
-            {
-                row += rowCounts[table] * RowSize(table);
-            }
-
-            // Four version numbers, flags and the public key token come first.
-            int nameColumn = 12 + ColumnSize("B");
-            var names = new List<string>();
-
-            for (int i = 0; i < rowCounts[AssemblyRefTable]; i++)
-            {
-                int name = ColumnSize("S") == 4 ? Int32(row + nameColumn) : UInt16(row + nameColumn);
-                names.Add(NullTerminated(stringsStart + name));
-                row += RowSize(AssemblyRefTable);
-            }
-
-            return names;
-        }
-
-        // Finds the table and string streams. False when there is no metadata.
-        private bool ReadHeaders()
-        {
             int coff = Int32(0x3C) + 4;
 
             if (Int32(coff - 4) != 0x00004550) // "PE\0\0"
             {
-                return false;
+                throw new ArgumentException("Not a PE file.");
             }
 
             int optional = coff + 20;
@@ -149,7 +113,7 @@ namespace Sharpy.Unity.Editor
 
             if (cliHeaderRva == 0)
             {
-                return false; // a native DLL
+                throw new ArgumentException("A native DLL.");
             }
 
             int cliHeader = FileOffset(cliHeaderRva, sections, sectionCount);
@@ -178,7 +142,7 @@ namespace Sharpy.Unity.Editor
 
             if (tableStream == 0)
             {
-                return false;
+                throw new ArgumentException("No metadata tables.");
             }
 
             heapSizes = image[tableStream + 6];
@@ -196,7 +160,45 @@ namespace Sharpy.Unity.Editor
 
             // Bit 0x40: four bytes of extra data follow the row counts.
             tablesStart = position + ((heapSizes & 0x40) != 0 ? 4 : 0);
-            return true;
+        }
+
+        /// <summary>
+        /// The simple names of the assemblies a DLL references. Empty when
+        /// <paramref name="image"/> is not a managed DLL.
+        /// </summary>
+        public static List<string> ReferencedAssemblies(byte[] image)
+        {
+            try
+            {
+                return new SharpyAssemblyMetadata(image).ReadAssemblyRefs();
+            }
+            catch (Exception ex) when (ex is IndexOutOfRangeException || ex is ArgumentException)
+            {
+                return new List<string>();
+            }
+        }
+
+        private List<string> ReadAssemblyRefs()
+        {
+            int row = tablesStart;
+
+            for (int table = 0; table < AssemblyRefTable; table++)
+            {
+                row += rowCounts[table] * RowSize(table);
+            }
+
+            // Four version numbers, flags and the public key token come first.
+            int nameColumn = 12 + ColumnSize("B");
+            var names = new List<string>();
+
+            for (int i = 0; i < rowCounts[AssemblyRefTable]; i++)
+            {
+                int name = ColumnSize("S") == 4 ? Int32(row + nameColumn) : UInt16(row + nameColumn);
+                names.Add(NullTerminated(stringsStart + name));
+                row += RowSize(AssemblyRefTable);
+            }
+
+            return names;
         }
 
         private int FileOffset(int rva, int sections, int sectionCount)
@@ -243,21 +245,16 @@ namespace Sharpy.Unity.Editor
                     return (heapSizes & 4) != 0 ? 4 : 2;
             }
 
-            if (column[0] == 't')
-            {
-                return rowCounts[Convert.ToInt32(column.Substring(1), 16)] < 0x10000 ? 2 : 4;
-            }
-
             // Four bytes once the largest target table no longer fits beside the tag.
-            int[] coded = CodedIndexes[column];
+            int[] index = Indexes[column];
             int largest = 0;
 
-            for (int i = 1; i < coded.Length; i++)
+            for (int i = 1; i < index.Length; i++)
             {
-                largest = Math.Max(largest, rowCounts[coded[i]]);
+                largest = Math.Max(largest, rowCounts[index[i]]);
             }
 
-            return largest < 1 << (16 - coded[0]) ? 2 : 4;
+            return largest < 1 << (16 - index[0]) ? 2 : 4;
         }
 
         private int Int32(int offset)

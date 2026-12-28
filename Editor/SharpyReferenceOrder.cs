@@ -17,9 +17,9 @@ namespace Sharpy.Unity.Editor
     internal static class SharpyReferenceOrder
     {
         // By path, for as long as the file stays the same: a compile check runs
-        // on every editor focus, and Unity's modules are tens of megabytes.
-        private static readonly Dictionary<string, KeyValuePair<string, List<string>>> Cache =
-            new Dictionary<string, KeyValuePair<string, List<string>>>(StringComparer.Ordinal);
+        // on every editor focus, and the modules add up to about 10 MB.
+        private static readonly Dictionary<string, (DateTime Written, long Length, List<string> Names)> Cache =
+            new Dictionary<string, (DateTime Written, long Length, List<string> Names)>(StringComparer.Ordinal);
 
         /// <summary>
         /// <paramref name="paths"/> with dependencies first. Deterministic, and
@@ -36,12 +36,7 @@ namespace Sharpy.Unity.Editor
 
             foreach (string path in paths)
             {
-                string name = Path.GetFileNameWithoutExtension(path);
-
-                if (!byName.ContainsKey(name))
-                {
-                    byName.Add(name, path);
-                }
+                byName.TryAdd(Path.GetFileNameWithoutExtension(path), path);
             }
 
             var visited = new HashSet<string>(StringComparer.Ordinal);
@@ -83,16 +78,17 @@ namespace Sharpy.Unity.Editor
             try
             {
                 var file = new FileInfo(path);
-                string stamp = file.LastWriteTimeUtc.Ticks + "|" + file.Length;
 
-                if (!Cache.TryGetValue(path, out KeyValuePair<string, List<string>> entry) || entry.Key != stamp)
+                if (!Cache.TryGetValue(path, out var entry)
+                    || entry.Written != file.LastWriteTimeUtc
+                    || entry.Length != file.Length)
                 {
-                    entry = new KeyValuePair<string, List<string>>(
-                        stamp, SharpyAssemblyMetadata.ReferencedAssemblies(File.ReadAllBytes(path)));
+                    entry = (file.LastWriteTimeUtc, file.Length,
+                        SharpyAssemblyMetadata.ReferencedAssemblies(File.ReadAllBytes(path)));
                     Cache[path] = entry;
                 }
 
-                return entry.Value;
+                return entry.Names;
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {

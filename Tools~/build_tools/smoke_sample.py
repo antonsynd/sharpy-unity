@@ -6,7 +6,7 @@ Mirrors SharpyProjectCompiler without an editor:
    (Assets/Samples/<displayName>/<version>/BasicSetup/Scripts, spaces and all);
 2. writes Library/Sharpy/unity.spyproj as SharpyProjectFile.Build does,
    referencing Unity's engine modules through SharpyReferenceProvider's
-   filter rules;
+   filter rules (but alphabetically, not in SharpyReferenceOrder's order);
 3. runs `sharpyc project ... --emit-cs-to` with the pinned sharpyc
    (downloaded from the release SharpyToolchain.Version names, or --sharpyc);
 4. turns span #line directives into classic ones as SharpyLineDirectives
