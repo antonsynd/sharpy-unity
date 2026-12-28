@@ -173,6 +173,25 @@ namespace Sharpy.Unity.Editor.Tests
             Assert.AreEqual(expected, SharpyProjectCompiler.IsOutputFolderChange(previous, current));
         }
 
+        // #14, with the C# in the same asmdef as the generated folder.
+        [Test]
+        public void FailureKey_OwnAssemblyRebuilt_RetriesOnFocus()
+        {
+            Assert.AreEqual(
+                SharpyProjectCompiler.CompileDecision.Compile,
+                SharpyProjectCompiler.Decide(
+                    false, false, true,
+                    SharpyProjectCompiler.FailureKey("fp", 30, "new"),
+                    SharpyProjectCompiler.FailureKey("fp", 30, "old")));
+        }
+
+        // The generated script need not exist yet.
+        [Test]
+        public void OwnAssembly_NoAsmdefOverTheFolder_AssemblyCSharp()
+        {
+            Assert.AreEqual("Assembly-CSharp.dll", SharpyProjectCompiler.OwnAssembly("Assets/SharpyGenerated"));
+        }
+
         [Test]
         public void FailureKey_TimeoutChanged_RetriesOnFocus()
         {
@@ -180,14 +199,14 @@ namespace Sharpy.Unity.Editor.Tests
                 SharpyProjectCompiler.CompileDecision.Compile,
                 SharpyProjectCompiler.Decide(
                     false, false, true,
-                    SharpyProjectCompiler.FailureKey("fp", 60),
-                    SharpyProjectCompiler.FailureKey("fp", 30)));
+                    SharpyProjectCompiler.FailureKey("fp", 60, null),
+                    SharpyProjectCompiler.FailureKey("fp", 30, null)));
             Assert.AreEqual(
                 SharpyProjectCompiler.CompileDecision.KnownFailure,
                 SharpyProjectCompiler.Decide(
                     false, false, true,
-                    SharpyProjectCompiler.FailureKey("fp", 30),
-                    SharpyProjectCompiler.FailureKey("fp", 30)));
+                    SharpyProjectCompiler.FailureKey("fp", 30, null),
+                    SharpyProjectCompiler.FailureKey("fp", 30, null)));
         }
 
         [Test]

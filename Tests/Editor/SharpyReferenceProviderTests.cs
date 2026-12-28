@@ -273,6 +273,54 @@ namespace Sharpy.Unity.Editor.Tests
                 result);
         }
 
+        [Test]
+        public void Identities_EditorAssembliesByUnityVersion_OthersByContent()
+        {
+            var identities = SharpyReferenceProvider.Identities(
+                new[]
+                {
+                    "C:\\Unity\\Data\\Managed\\UnityEngine\\UnityEngine.CoreModule.dll",
+                    "C:/Project/Library/ScriptAssemblies/NativeInput.dll",
+                    "C:/Unity/Data2/Plugin.dll",
+                },
+                "C:/Unity/Data",
+                "6000.7.0f1",
+                path => "id of " + Path.GetFileName(path));
+
+            CollectionAssert.AreEquivalent(
+                new Dictionary<string, string>
+                {
+                    ["C:\\Unity\\Data\\Managed\\UnityEngine\\UnityEngine.CoreModule.dll"] = "6000.7.0f1",
+                    ["C:/Project/Library/ScriptAssemblies/NativeInput.dll"] = "id of NativeInput.dll",
+                    ["C:/Unity/Data2/Plugin.dll"] = "id of Plugin.dll",
+                },
+                identities);
+        }
+
+        [TestCase("Game.dll")]
+        [TestCase("game")]
+        public void TakeOwnIdentity_AsmdefOverTheGeneratedFolder_RemovedAndReturned(string ownAssembly)
+        {
+            var identities = new Dictionary<string, string>
+            {
+                ["/p/Library/ScriptAssemblies/Game.Core.dll"] = "core",
+                ["/p/Library/ScriptAssemblies/Game.dll"] = "own",
+            };
+
+            Assert.AreEqual("own", SharpyReferenceProvider.TakeOwnIdentity(identities, ownAssembly));
+            CollectionAssert.AreEquivalent(new[] { "/p/Library/ScriptAssemblies/Game.Core.dll" }, identities.Keys);
+        }
+
+        [TestCase("Assembly-CSharp.dll")]
+        [TestCase(null)]
+        public void TakeOwnIdentity_NotAReference_NothingRemoved(string ownAssembly)
+        {
+            var identities = new Dictionary<string, string> { ["/p/Library/ScriptAssemblies/Game.dll"] = "id" };
+
+            Assert.IsNull(SharpyReferenceProvider.TakeOwnIdentity(identities, ownAssembly));
+            Assert.AreEqual(1, identities.Count);
+        }
+
         private static SharpyReferenceProvider.PluginEntry Plugin(string path, bool forPlayer, bool isNative = false)
         {
             return new SharpyReferenceProvider.PluginEntry(path, isNative, forPlayer);

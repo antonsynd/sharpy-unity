@@ -72,7 +72,7 @@ Tools~/build_tools/          # Python CLI (in a `~` folder so Unity skips it): D
 | `SharpyDiagnostic` | `Editor/SharpyDiagnostic.cs` | One parsed diagnostic |
 | `SharpyReferenceProvider` | `Editor/SharpyReferenceProvider.cs` | Derives Unity references; denylist and sharpy#2182 exclusions |
 | `SharpyReferenceOrder` | `Editor/SharpyReferenceOrder.cs` | Sorts references so dependencies come first (sharpy#2322) |
-| `SharpyAssemblyMetadata` | `Editor/SharpyAssemblyMetadata.cs` | Reads a DLL's assembly references from its metadata tables, without loading it |
+| `SharpyAssemblyMetadata` | `Editor/SharpyAssemblyMetadata.cs` | Reads a DLL's assembly references and a hash of what it declares from its metadata tables, without loading it (cached per file) |
 | `SharpyGeneratedOwnership` | `Editor/SharpyGeneratedOwnership.cs` | Validates the Generated Output Path and claims the folder via a marker `.gitignore`; retires the old folder when the path changes |
 | `SharpyGeneratedSync` | `Editor/SharpyGeneratedSync.cs` | Makes the generated folder hold exactly the staged scripts (file system only) |
 | `SharpyScriptClasses` | `Editor/SharpyScriptClasses.cs` | Finds the MonoBehaviour/ScriptableObject class a script must be named after |

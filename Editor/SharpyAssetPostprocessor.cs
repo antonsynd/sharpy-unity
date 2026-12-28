@@ -37,14 +37,12 @@ namespace Sharpy.Unity.Editor
         /// </summary>
         internal static bool TouchesSources(string generatedFolder, params IEnumerable<string>[] assetPaths)
         {
-            string generatedPrefix = SharpyProjectCompiler.NormalizeFolder(generatedFolder) + "/";
-
             foreach (IEnumerable<string> paths in assetPaths)
             {
                 foreach (string path in paths)
                 {
                     if (path.EndsWith(".spy", StringComparison.OrdinalIgnoreCase)
-                        && !path.Replace('\\', '/').StartsWith(generatedPrefix, StringComparison.OrdinalIgnoreCase))
+                        && !SharpyProjectCompiler.IsUnderFolder(path, generatedFolder))
                     {
                         return true;
                     }

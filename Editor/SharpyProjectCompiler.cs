@@ -86,6 +86,9 @@ namespace Sharpy.Unity.Editor
 
         private const string LastFailedFingerprintKey = "Sharpy.LastFailedFingerprint";
 
+        // Whether this domain has logged the last failure's errors, or its skipping.
+        private static bool failureReported;
+
         internal enum CompileDecision
         {
             Compile,
@@ -119,13 +122,16 @@ namespace Sharpy.Unity.Editor
 
         /// <summary>
         /// What a failed build is remembered by: its fingerprint (sources,
-        /// settings, and the compiler, including whether it is installed) and
-        /// the timeout, which can turn a timeout into a success without any
-        /// other input changing.
+        /// settings, references, and the compiler, including whether it is
+        /// installed); the timeout, which can turn a timeout into a success
+        /// without any other input changing; and the assembly the generated C#
+        /// compiles into, which the fingerprint leaves out (see
+        /// <see cref="SharpyReferenceProvider.TakeOwnIdentity"/>) but whose
+        /// hand-written C# a .spy can be waiting for.
         /// </summary>
-        internal static string FailureKey(string fingerprint, int timeoutSeconds)
+        internal static string FailureKey(string fingerprint, int timeoutSeconds, string ownAssemblyIdentity)
         {
-            return fingerprint + "|timeout=" + timeoutSeconds;
+            return fingerprint + "|timeout=" + timeoutSeconds + "|own=" + ownAssemblyIdentity;
         }
 
         /// <summary>
@@ -163,30 +169,53 @@ namespace Sharpy.Unity.Editor
 
             Dictionary<string, string> spyGuids = ResolveSpyGuids(root, spyAssets);
 
+            List<string> references = ToAbsolute(root, SharpyReferenceProvider.GetReferences(settings));
             string projectText = SharpyProjectFile.Build(
                 settings.RootNamespace,
                 new[] { SourceGlob },
                 ToAbsolute(root, settings.AdditionalModulePaths),
-                ToAbsolute(root, SharpyReferenceProvider.GetReferences(settings)),
+                references,
                 SourceRoot);
 
             string fingerprintPath = root + "/" + LibraryFolder + "/" + FingerprintFileName;
             string generatedDir = root + "/" + generatedFolder;
+            Dictionary<string, string> referenceIdentities = SharpyReferenceProvider.Identities(
+                references,
+                EditorApplication.applicationContentsPath,
+                Application.unityVersion,
+                SharpyAssemblyMetadata.IdentityOnDisk);
+            string ownAssemblyIdentity = SharpyReferenceProvider.TakeOwnIdentity(
+                referenceIdentities, OwnAssembly(generatedFolder));
             string fingerprint = SharpyFingerprint.Compute(
-                projectText, CompilerVersion(settings), SyncSettings(settings), HashSources(root, spyAssets, spyGuids));
+                projectText,
+                CompilerVersion(settings),
+                SyncSettings(settings),
+                referenceIdentities,
+                HashSources(root, spyAssets, spyGuids));
 
             bool upToDate = !force && SharpyFingerprint.IsUpToDate(
                 File.Exists(fingerprintPath) ? File.ReadAllText(fingerprintPath) : null,
                 fingerprint,
                 path => File.Exists(generatedDir + "/" + path));
 
-            string failureKey = FailureKey(fingerprint, settings.CompilerTimeoutSeconds);
+            string failureKey = FailureKey(fingerprint, settings.CompilerTimeoutSeconds, ownAssemblyIdentity);
 
             switch (Decide(force, upToDate, skipKnownFailure, failureKey, SessionState.GetString(LastFailedFingerprintKey, "")))
             {
                 case CompileDecision.UpToDate:
                     return true;
                 case CompileDecision.KnownFailure:
+                    // Once per domain reload: Unity can have cleared the
+                    // Console since the errors were logged.
+                    if (!failureReported)
+                    {
+                        failureReported = true;
+                        Debug.LogWarning(
+                            "[Sharpy] The last compile of the .spy files failed, and none of the inputs Sharpy tracks "
+                            + "has changed since, so it was not repeated. The generated C# is still that of the last successful "
+                            + "compile. Use Assets > Sharpy > Recompile All to see the errors again.");
+                    }
+
                     return false;
             }
 
@@ -198,6 +227,7 @@ namespace Sharpy.Unity.Editor
                 // on every focus would block the editor each time. Installing
                 // the compiler or changing the timeout changes the key.
                 SessionState.SetString(LastFailedFingerprintKey, failureKey);
+                failureReported = true;
                 return false;
             }
 
@@ -541,10 +571,29 @@ namespace Sharpy.Unity.Editor
         }
 
         /// <summary>
+        /// Whether <paramref name="path"/> lies in <paramref name="folder"/>,
+        /// with either slash and ignoring case, as Unity's asset paths do.
+        /// </summary>
+        internal static bool IsUnderFolder(string path, string folder)
+        {
+            return path.Replace('\\', '/').StartsWith(NormalizeFolder(folder) + "/", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// The assembly Unity compiles the generated scripts into, e.g.
+        /// "Assembly-CSharp.dll", or that of an asmdef over the folder.
+        /// </summary>
+        internal static string OwnAssembly(string generatedFolder)
+        {
+            return CompilationPipeline.GetAssemblyNameFromScriptPath(generatedFolder + "/Generated.cs");
+        }
+
+        /// <summary>
         /// Compiles when anything the output depends on changed since the last
         /// successful compile: a .spy edited outside Unity while it was not
         /// focused, SharpySettings.asset edited on disk, a new compiler at the
-        /// custom path. Runs on editor load and when the editor regains focus.
+        /// custom path, a referenced script assembly Unity has just rebuilt.
+        /// Runs on editor load and when the editor regains focus.
         /// </summary>
         internal static void CompileIfStale()
         {
