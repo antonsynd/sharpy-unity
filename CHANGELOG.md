@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-28
+
+### Fixed
+- **Additional Module Paths** outside `Assets/` work. sharpyc 0.26.0 refused every import from them (SPY0313), and edits there were not noticed. Every `.spy` in such a folder is now compiled with the project; a folder that does not exist or cannot be read fails the compile.
+- Changing a C# method's signature and its `.spy` caller in one step no longer gets stuck. Unity's build failed on the C# generated from the old `.spy`, and nothing checked the new `.spy` against the rebuilt assembly afterwards; a failed C# build now starts that check (#14).
+
 ## [0.3.1] - 2026-12-28
 
 ### Fixed

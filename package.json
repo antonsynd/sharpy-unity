@@ -1,6 +1,6 @@
 {
   "name": "com.antonsynd.sharpy",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "displayName": "Sharpy",
   "description": "Unity integration for the Sharpy programming language. Compiles .spy files to C# automatically within the Unity Editor.",
   "unity": "6000.7",
