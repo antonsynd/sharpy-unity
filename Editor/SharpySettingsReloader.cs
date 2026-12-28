@@ -32,11 +32,24 @@ namespace Sharpy.Unity.Editor
         // calls, and wait for the C# generated from that .spy to change (#14).
         internal static void CheckAfterFailedBuilds()
         {
-            CompilationPipeline.compilationFinished += _ => EditorApplication.delayCall += CompileAfterFailedBuild;
+            CompilationPipeline.compilationFinished += _ =>
+            {
+                EditorApplication.update -= CompileAfterFailedBuild;
+                EditorApplication.update += CompileAfterFailedBuild;
+            };
         }
 
+        // On update, not delayCall, which Unity does not call while the editor
+        // is in the background. CompileIfStale does nothing while Unity is busy.
         private static void CompileAfterFailedBuild()
         {
+            if (EditorApplication.isCompiling || EditorApplication.isUpdating)
+            {
+                return;
+            }
+
+            EditorApplication.update -= CompileAfterFailedBuild;
+
             if (EditorUtility.scriptCompilationFailed)
             {
                 SharpyProjectCompiler.CompileIfStale();
