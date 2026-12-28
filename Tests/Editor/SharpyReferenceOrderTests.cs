@@ -42,6 +42,21 @@ namespace Sharpy.Unity.Editor.Tests
                 Sort(paths, new Dictionary<string, string[]> { ["/z/B.dll"] = new[] { "mscorlib" } }));
         }
 
+        // Moving a member in C# reorders the DLL's reference list; the .spyproj
+        // text, and with it the fingerprint, must not change.
+        [Test]
+        public void Sort_DllListsItsReferencesInAnotherOrder_SameResult()
+        {
+            var paths = new[] { "/p/Game.dll", "/u/Audio.dll", "/u/Physics.dll" };
+
+            foreach (string[] listed in new[] { new[] { "Audio", "Physics" }, new[] { "Physics", "Audio" } })
+            {
+                CollectionAssert.AreEqual(
+                    new[] { "/u/Audio.dll", "/u/Physics.dll", "/p/Game.dll" },
+                    Sort(paths, new Dictionary<string, string[]> { ["/p/Game.dll"] = listed }));
+            }
+        }
+
         [Test]
         public void Sort_Cycle_KeepsEveryReferenceOnce()
         {

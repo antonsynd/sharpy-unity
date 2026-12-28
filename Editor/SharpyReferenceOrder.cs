@@ -32,11 +32,11 @@ namespace Sharpy.Unity.Editor
         /// </param>
         public static List<string> Sort(IReadOnlyList<string> paths, Func<string, IEnumerable<string>> dependenciesOf)
         {
-            var byName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var positions = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
-            foreach (string path in paths)
+            for (int i = 0; i < paths.Count; i++)
             {
-                byName.TryAdd(Path.GetFileNameWithoutExtension(path), path);
+                positions.TryAdd(Path.GetFileNameWithoutExtension(paths[i]), i);
             }
 
             var visited = new HashSet<string>(StringComparer.Ordinal);
@@ -50,12 +50,21 @@ namespace Sharpy.Unity.Editor
                     return;
                 }
 
-                foreach (string dependency in dependenciesOf(path))
+                // In the given order, not the DLL's: a C# compiler lists
+                // references by first use, so moving a member reorders them.
+                var dependencies = new SortedSet<int>();
+
+                foreach (string name in dependenciesOf(path))
                 {
-                    if (byName.TryGetValue(dependency, out string dependencyPath))
+                    if (positions.TryGetValue(name, out int position))
                     {
-                        Visit(dependencyPath);
+                        dependencies.Add(position);
                     }
+                }
+
+                foreach (int position in dependencies)
+                {
+                    Visit(paths[position]);
                 }
 
                 result.Add(path);
