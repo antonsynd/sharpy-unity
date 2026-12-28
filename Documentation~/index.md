@@ -107,6 +107,8 @@ With **Derive Unity References** on, `sharpyc` compiles against the references U
 - Unity's own copies of the base class library (`netstandard`, `mscorlib`, the NetStandard, UnityReferenceAssemblies and MonoBleedingEdge folders), which duplicate `sharpyc`'s runtime;
 - names in **Reference Denylist**.
 
+The references, **Additional References** included, are passed so that each comes after the assemblies it references; `sharpyc` 0.26.0 can fail on valid code otherwise ([sharpy#2322](https://github.com/antonsynd/sharpy/issues/2322)).
+
 To use a package's API from Sharpy, add its DLL to **Additional References** (e.g. `Library/ScriptAssemblies/Unity.InputSystem.dll`). It is passed as-is, and may still crash `sharpyc` until sharpy#2182 is fixed; if the compile then fails with a type-load error, remove it again.
 
 ### Errors and Source Mapping

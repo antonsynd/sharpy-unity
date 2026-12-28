@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- References are passed to `sharpyc` in dependency order. The old order (script assemblies, then Unity's modules alphabetically) made ordinary code fail: `style.font = font` with "Cannot assign type 'Font' to 'Font'" (SPY0220), and calls into a C# assembly whose public API uses such a module with SPY0909 (#15). Every project recompiles once after the upgrade.
+
 ## [0.3.0] - 2026-12-09
 
 ### Changed

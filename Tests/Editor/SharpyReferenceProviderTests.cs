@@ -372,6 +372,18 @@ namespace Sharpy.Unity.Editor.Tests
             CollectionAssert.AreEqual(new[] { "/abs/Extra.dll" }, references);
         }
 
+        // IMGUIModule's GUIStyle.font is a TextRenderingModule Font (#15).
+        [Test]
+        public void GetReferences_AutoOn_DependenciesFirst()
+        {
+            List<string> names = SharpyReferenceProvider.GetReferences(true, null, new string[0])
+                .ConvertAll(Path.GetFileNameWithoutExtension);
+
+            int textRendering = names.IndexOf("UnityEngine.TextRenderingModule");
+            Assert.GreaterOrEqual(textRendering, 0);
+            Assert.Greater(names.IndexOf("UnityEngine.IMGUIModule"), textRendering);
+        }
+
         [Test]
         public void GetReferences_AutoOn_DerivedThenAdditional()
         {
