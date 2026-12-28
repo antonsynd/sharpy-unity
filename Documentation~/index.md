@@ -30,7 +30,7 @@ Open **Edit > Project Settings > Sharpy** to configure the package. Settings liv
 | Generated Output Path | `Assets/SharpyGenerated` | Folder the generated C# is synced into. See [The Generated Folder](#the-generated-folder). A new path is applied on Enter or when the field loses focus |
 | Source-mapped errors | Enabled | Keep `#line` directives in generated C#, so errors and stack traces name `.spy` lines. When off, they name the generated `.cs` |
 | Root Namespace | (empty → `SharpyScripts`) | First segment of every generated namespace. Must not contain a `Sharpy` segment |
-| Additional Module Paths | (empty) | Extra folders to resolve Sharpy imports from |
+| Additional Module Paths | (empty) | Extra folders to resolve Sharpy imports from, relative to the project root or absolute; see [Sources Outside Assets](#sources-outside-assets) |
 | Additional References | (empty) | Extra assemblies (absolute or project-relative paths), passed to `sharpyc` as-is and never filtered |
 | Derive Unity References | Enabled | Compile against the assemblies Unity gives `Assembly-CSharp`, minus those `sharpyc` cannot load (see [References](#references)). The page shows how many were derived |
 | Reference Denylist | (empty) | Assembly names (with or without `.dll`) to leave out of the derived references |
@@ -97,6 +97,16 @@ Each `.spy` file becomes a namespace made of the **Root Namespace**, its folder 
 
 The `<SourceRoot>` property that pins the root at `Assets/` is honoured from sharpy 0.22.0. Older compilers root imports and namespaces at the longest common folder of all `.spy` files, which moves when you add a `.spy` in a new top-level folder; relative imports are unaffected.
 
+### Sources Outside Assets
+
+A folder in **Additional Module Paths** is one more place absolute imports are spelled from: with `../Shared`, `../Shared/pkg/helper.spy` is `pkg.helper`. When such a folder lies outside `Assets/`:
+
+- **every** `.spy` in it is compiled with the project, imported or not, so point the setting at a folder that holds only what the project needs;
+- each file is treated as if it were at the same path under `Assets/`: it generates `Assets/SharpyGenerated/pkg/helper.cs` in the namespace `SharpyScripts.Pkg.Helper`. If `Assets/` or an earlier module path has a file at that path, that one is used instead;
+- `sharpyc` accepts only sources under one root, so the project is compiled from a copy of all sources in `Library/Sharpy/src`. Errors and `#line` directives name the original files;
+- an edit there is noticed when the editor regains focus, because Unity does not import those files;
+- a component script's GUID derives from its path in the folder, so moving the file breaks scene references to it.
+
 ### References
 
 With **Derive Unity References** on, `sharpyc` compiles against the references Unity gives the player `Assembly-CSharp` (engine modules, precompiled plugins, asmdefs under `Assets/`), or, before `Assembly-CSharp` exists, the engine assemblies plus the plugins imported for the active build target. Nothing machine-specific is saved in the settings. Left out:
@@ -119,7 +129,9 @@ With **Source-mapped errors** on, generated C# keeps `#line` directives, so a C#
 
 ### Staleness
 
-After each successful sync the package stores a fingerprint in `Library/Sharpy/fingerprint`: a hash of the project file (settings and references), the compiler version, the generated-folder settings, the Unity version, what the referenced script assemblies and plugins declare (types, members and attributes, not method bodies; the assembly the generated C# itself compiles into only counts for retrying a failed compile), and every `.spy` path with its content hash. When the editor loads or regains focus, a changed fingerprint (or a missing generated file) triggers a compile, so edits made by `git pull` or another tool are picked up without a restart. A compile that failed, including a missing compiler or a timeout, is not retried on focus until one of its inputs changes (installing the compiler, a new compiler path, a new timeout and a rebuilt C# assembly count), and a warning in the Console says it was skipped; saving a `.spy` and **Recompile All** always compile.
+After each successful sync the package stores a fingerprint in `Library/Sharpy/fingerprint`: a hash of the project file (settings and references), the compiler version, the generated-folder settings, the Unity version, what the referenced script assemblies and plugins declare (types, members and attributes, not method bodies; the assembly the generated C# itself compiles into only counts for retrying a failed compile), and every `.spy` path with its content hash. When the editor loads or regains focus, a changed fingerprint (or a missing generated file) triggers a compile, so edits made by `git pull` or another tool are picked up without a restart. The check also runs when Unity has failed to compile the C# scripts. If you change a C# method's signature and its `.spy` caller in one step, Unity's build fails on the C# generated from the old `.spy`; `sharpyc` then reads the new assembly from Unity's build folder (`Library/Bee/artifacts`), where it is even if Unity has not published it to `Library/ScriptAssemblies`, and the new generated C# makes the next build pass.
+
+A compile that failed, including a missing compiler or a timeout, is not retried on focus until one of its inputs changes (installing the compiler, a new compiler path, a new timeout and a rebuilt C# assembly count), and a warning in the Console says it was skipped; saving a `.spy` and **Recompile All** always compile.
 
 ## Headless Builds (CI)
 

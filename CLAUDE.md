@@ -72,6 +72,8 @@ Tools~/build_tools/          # Python CLI (in a `~` folder so Unity skips it): D
 | `SharpyDiagnostic` | `Editor/SharpyDiagnostic.cs` | One parsed diagnostic |
 | `SharpyReferenceProvider` | `Editor/SharpyReferenceProvider.cs` | Derives Unity references; denylist and sharpy#2182 exclusions |
 | `SharpyReferenceOrder` | `Editor/SharpyReferenceOrder.cs` | Sorts references so dependencies come first (sharpy#2322) |
+| `SharpyExternalSources` | `Editor/SharpyExternalSources.cs` | `.spy` files in Additional Module Paths outside `Assets/`: merges them with `Assets/` in `Library/Sharpy/src` and maps paths back |
+| `SharpyLatestBuild` | `Editor/SharpyLatestBuild.cs` | Finds a script assembly Unity built but did not publish because another script failed (#14) |
 | `SharpyAssemblyMetadata` | `Editor/SharpyAssemblyMetadata.cs` | Reads a DLL's assembly references and a hash of what it declares from its metadata tables, without loading it (cached per file) |
 | `SharpyGeneratedOwnership` | `Editor/SharpyGeneratedOwnership.cs` | Validates the Generated Output Path and claims the folder via a marker `.gitignore`; retires the old folder when the path changes |
 | `SharpyGeneratedSync` | `Editor/SharpyGeneratedSync.cs` | Makes the generated folder hold exactly the staged scripts (file system only) |
@@ -80,7 +82,7 @@ Tools~/build_tools/          # Python CLI (in a `~` folder so Unity skips it): D
 | `SharpyLineDirectives` | `Editor/SharpyLineDirectives.cs` | Rewrites span `#line` directives to the C# 9 form (or strips them) |
 | `SharpyFingerprint` | `Editor/SharpyFingerprint.cs` | Hash of all compile inputs, persisted in `Library/Sharpy/fingerprint` |
 | `SharpyAssetPostprocessor` | `Editor/SharpyAssetPostprocessor.cs` | Detects .spy changes, triggers one project compile |
-| `SharpySettingsReloader` | `Editor/SharpySettingsReloader.cs` | On editor load/focus: reload settings from disk, compile if stale |
+| `SharpySettingsReloader` | `Editor/SharpySettingsReloader.cs` | On editor load/focus, and after a failed C# build: reload settings from disk, compile if stale |
 | `SharpyGeneratedFolderManager` | `Editor/SharpyGeneratedFolderManager.cs` | Generated folder lifecycle and `.spy` ↔ generated path mapping |
 | `SharpySettings` | `Editor/SharpySettings.cs` | Project-level settings (ScriptableSingleton), reloaded when edited on disk |
 | `SharpySettingsProvider` | `Editor/SharpySettingsProvider.cs` | Settings UI in Project Settings window |

@@ -51,7 +51,7 @@ Open **Edit > Project Settings > Sharpy** to configure:
 - **Generated Output Path** — a dedicated folder inside `Assets/` for the generated C#. Sharpy marks it with a `.gitignore` and refuses a non-empty folder it does not own. A new path is applied on Enter or when the field loses focus; the next successful compile removes the generated files from the old folder
 - **Source-mapped errors** — keep `#line` directives so errors and stack traces name `.spy` lines (default on)
 - **Root Namespace** — first namespace segment of generated code (default `SharpyScripts` when empty)
-- **Additional Module Paths** — extra folders to resolve Sharpy imports from
+- **Additional Module Paths** — extra folders to resolve Sharpy imports from, inside or outside `Assets/`
 - **Additional References** — extra assemblies, passed as-is
 - **Derive Unity References** / **Reference Denylist** — the automatic Unity references and names to leave out of them
 
