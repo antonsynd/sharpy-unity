@@ -93,6 +93,7 @@ TESTS_CSPROJ = """<Project Sdk="Microsoft.NET.Sdk">
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="{repo}/Tests/Editor/**/*.cs" />
+    <Compile Include="TestFrameworkStubs.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../editor/Sharpy.Unity.Editor.csproj" />
@@ -111,6 +112,26 @@ TESTS_CSPROJ = """<Project Sdk="Microsoft.NET.Sdk">
 # (the unityci -base images don't): the NuGet package of the same NUnit 3.x
 # line exposes the same API surface, which is all a syntax gate needs.
 NUNIT_NUGET_ITEM = '<PackageReference Include="NUnit" Version="3.13.3" />'
+
+# What the tests use of com.unity.test-framework, which editors ship as source.
+TEST_FRAMEWORK_STUBS = """namespace UnityEngine.TestTools
+{
+    using System;
+
+    [AttributeUsage(AttributeTargets.Method)]
+    public class UnityTestAttribute : NUnit.Framework.TestAttribute { }
+
+    [AttributeUsage(AttributeTargets.Method)]
+    public class UnityTearDownAttribute : Attribute { }
+
+    public class WaitForDomainReload { }
+
+    public static class LogAssert
+    {
+        public static bool ignoreFailingMessages { get; set; }
+    }
+}
+"""
 
 
 def find_unity_managed(cli_path):
@@ -280,6 +301,7 @@ def run_smoke_compile(unity_path=None, unity_version=None):
             EDITOR_CSPROJ.format(**substitutions))
         (tests_dir / "Sharpy.Unity.Editor.Tests.csproj").write_text(
             TESTS_CSPROJ.format(**substitutions))
+        (tests_dir / "TestFrameworkStubs.cs").write_text(TEST_FRAMEWORK_STUBS)
 
         # Building the tests project builds the editor assembly through the
         # ProjectReference, preserving the two-assembly InternalsVisibleTo
