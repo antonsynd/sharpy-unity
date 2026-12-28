@@ -44,7 +44,7 @@ namespace Sharpy.Unity.Editor
         /// <summary>Module paths outside <c>Assets/</c> that do not exist.</summary>
         public List<string> Missing { get; } = new List<string>();
 
-        /// <summary>Folders that could not be read, whose .spy files are left out.</summary>
+        /// <summary>Folders that exist but could not be read.</summary>
         public List<string> Unreadable { get; } = new List<string>();
 
         /// <summary>Every .spy under the module paths outside <c>Assets/</c>.</summary>
@@ -121,7 +121,7 @@ namespace Sharpy.Unity.Editor
         // module path or a folder in Assets/.
         private static string UnusedName(string folder, ICollection<string> used, List<string> assets)
         {
-            string baseName = CopiesFolder + (folder.EndsWith(":") || folder.Length == 0 ? "Root" : Path.GetFileName(folder));
+            string baseName = CopiesFolder + FolderName(folder);
             string name = baseName;
 
             for (int i = 2; IsUsed(name, used, assets); i++)
@@ -130,6 +130,13 @@ namespace Sharpy.Unity.Editor
             }
 
             return name;
+        }
+
+        // Not Path.GetFileName: on .NET Core it is blank for "//server/share".
+        internal static string FolderName(string folder)
+        {
+            string name = folder.Substring(folder.LastIndexOf('/') + 1);
+            return name.Length == 0 || name.EndsWith(":") ? "Root" : name;
         }
 
         private static bool IsUsed(string name, ICollection<string> used, List<string> assets)
@@ -163,10 +170,11 @@ namespace Sharpy.Unity.Editor
 
             foreach (string file in found)
             {
+                string name = Path.GetFileName(file);
+
                 // Windows also matches "*.spy" against longer extensions.
-                if (file.EndsWith(".spy", StringComparison.OrdinalIgnoreCase))
+                if (file.EndsWith(".spy", StringComparison.OrdinalIgnoreCase) && !IsHidden(name))
                 {
-                    string name = Path.GetFileName(file);
                     files[standInFolder + "/" + name] = folder + "/" + name;
                 }
             }
@@ -179,7 +187,8 @@ namespace Sharpy.Unity.Editor
             {
                 string name = Path.GetFileName(subfolder);
 
-                if ((isUnityProject && string.Equals(name, "Library", StringComparison.OrdinalIgnoreCase))
+                if (IsHidden(name)
+                    || (isUnityProject && string.Equals(name, "Library", StringComparison.OrdinalIgnoreCase))
                     || (isThisProject && string.Equals(name, "Assets", StringComparison.OrdinalIgnoreCase)))
                 {
                     continue;
@@ -187,6 +196,13 @@ namespace Sharpy.Unity.Editor
 
                 AddFiles(folder + "/" + name, standInFolder + "/" + name);
             }
+        }
+
+        // As in Assets/, where Unity ignores them: .git, an editor's lock file
+        // (.#helper.spy), macOS's ._helper.spy.
+        private static bool IsHidden(string name)
+        {
+            return name.StartsWith(".", StringComparison.Ordinal);
         }
 
         public bool Contains(string spyAsset)

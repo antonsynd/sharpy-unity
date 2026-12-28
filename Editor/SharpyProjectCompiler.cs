@@ -242,7 +242,7 @@ namespace Sharpy.Unity.Editor
 
             string projectText = ProjectText(references.ConvertAll(path => latestBuild(path)));
 
-            if (LogMissing(external)
+            if (LogUnavailable(external)
                 || (NeedsCompiler(allSources) && !BuildProject(root, settings, projectText, allSources, external, staged)))
             {
                 // Includes a missing compiler or a timeout (-1): retrying those
@@ -327,7 +327,7 @@ namespace Sharpy.Unity.Editor
         }
 
         // A sync without the folder's sources would delete their scripts.
-        private static bool LogMissing(SharpyExternalSources external)
+        private static bool LogUnavailable(SharpyExternalSources external)
         {
             foreach (string folder in external.Missing)
             {
@@ -335,10 +335,16 @@ namespace Sharpy.Unity.Editor
                     + "Restore the folder, or remove it in Project Settings > Sharpy.");
             }
 
-            return external.Missing.Count > 0;
+            foreach (string folder in external.Unreadable)
+            {
+                Debug.LogError($"[Sharpy] Could not read {folder}, which is in an Additional Module Path, so nothing was compiled.");
+            }
+
+            return external.Missing.Count + external.Unreadable.Count > 0;
         }
 
-        // The file sharpyc reads for a reference.
+        // The file sharpyc reads for a reference: one answer per path for the
+        // whole compile, so the fingerprint is of what sharpyc is given.
         private static Func<string, string> LatestBuild(string root)
         {
             // Unity may be writing its build folder.
@@ -350,7 +356,7 @@ namespace Sharpy.Unity.Editor
             int target = (int)EditorUserBuildSettings.activeBuildTarget;
             bool debug = CompilationPipeline.codeOptimization == CodeOptimization.Debug;
 
-            return path =>
+            return Remember(path =>
             {
                 string name = Path.GetFileNameWithoutExtension(path);
 
@@ -359,6 +365,22 @@ namespace Sharpy.Unity.Editor
                     || CompilationPipeline.GetAssemblyDefinitionFilePathFromAssemblyName(name) != null
                         ? SharpyLatestBuild.Find(root, path, target, debug)
                         : path;
+            });
+        }
+
+        internal static Func<string, string> Remember(Func<string, string> find)
+        {
+            var known = new Dictionary<string, string>(StringComparer.Ordinal);
+
+            return path =>
+            {
+                if (!known.TryGetValue(path, out string result))
+                {
+                    result = find(path);
+                    known[path] = result;
+                }
+
+                return result;
             };
         }
 
@@ -403,11 +425,6 @@ namespace Sharpy.Unity.Editor
             if (Directory.Exists(stagingDir))
             {
                 Directory.Delete(stagingDir, true);
-            }
-
-            foreach (string folder in external.Unreadable)
-            {
-                Debug.LogWarning($"[Sharpy] Could not read {folder}; its .spy files are not compiled.");
             }
 
             if (external.Any)
@@ -729,7 +746,17 @@ namespace Sharpy.Unity.Editor
             string text = $"{NormalizeFolder(settings.GeneratedOutputPath)}|sourceMappedErrors={settings.SourceMappedErrors}";
 
             // A failed compile is tried again once the folder is there.
-            return external.Missing.Count == 0 ? text : text + "|missing=" + string.Join("|", external.Missing);
+            foreach (string folder in external.Missing)
+            {
+                text += "|missing=" + folder;
+            }
+
+            foreach (string folder in external.Unreadable)
+            {
+                text += "|unreadable=" + folder;
+            }
+
+            return text;
         }
 
         // A .spy's GUID is part of its entry: a GUID that only appears after

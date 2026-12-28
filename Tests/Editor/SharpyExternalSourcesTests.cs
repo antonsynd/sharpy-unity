@@ -129,6 +129,24 @@ namespace Sharpy.Unity.Editor.Tests
         }
 
         [Test]
+        public void Find_HiddenFilesAndFolders_LeftOut()
+        {
+            Put("Shared/helper.spy");
+            Put("Shared/._helper.spy");
+            Put("Shared/.venv/other.spy");
+
+            CollectionAssert.AreEqual(new[] { "Assets/External/Shared/helper.spy" }, Find(new[] { "Shared" }).Assets);
+        }
+
+        [Test]
+        public void FolderName_LastPartOrRoot()
+        {
+            Assert.AreEqual("Shared", SharpyExternalSources.FolderName("C:/work/Shared"));
+            Assert.AreEqual("share", SharpyExternalSources.FolderName("//server/share"));
+            Assert.AreEqual("Root", SharpyExternalSources.FolderName("C:"));
+        }
+
+        [Test]
         public void Find_ModulePathInLibrary_IsUsed()
         {
             Put("Project/Library/PackageCache/com.x/helper.spy");
