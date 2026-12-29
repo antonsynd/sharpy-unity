@@ -47,6 +47,7 @@ namespace Sharpy.Unity.Editor
         /// <summary>Folders that exist but could not be read.</summary>
         public List<string> Unreadable { get; } = new List<string>();
 
+        // Tools~/check.py has a port of this and of AddFiles: change both.
         /// <summary>Every .spy under the module paths outside <c>Assets/</c>.</summary>
         /// <param name="root">Unity project root, '/' separators, no trailing one.</param>
         /// <param name="modulePaths">Absolute folders.</param>

@@ -97,6 +97,40 @@ jobs:
           find /opt/unity -maxdepth 5 -type d \( -name Managed -o -name BuiltInPackages -o -name DotNetSdkRoslyn -o -name NetCoreRuntime \) 2>/dev/null
           find /opt/unity -name nunit.framework.dll 2>/dev/null
 
+  # Tools~/check.py runs on users' machines, not only on Linux. Python 3.9 is
+  # the oldest it supports: the one in Apple's Command Line Tools. There is no
+  # 3.9 for ubuntu-latest, which tests the newest instead.
+  check-command:
+    name: Check command (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, python: '3.x', archive: sharpyc-linux-x64.tar.gz, binary: sharpyc }
+          - { os: macos-latest, python: '3.9', archive: sharpyc-osx-arm64.tar.gz, binary: sharpyc }
+          - { os: windows-latest, python: '3.9', archive: sharpyc-win-x64.zip, binary: sharpyc.exe }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Download the pinned sharpyc
+        run: |
+          version=$(sed -n 's/.*const string Version = "\(.*\)";.*/\1/p' Editor/SharpyToolchain.cs)
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -O "https://github.com/antonsynd/sharpy/releases/download/v$version/${{ matrix.archive }}"
+          python -c "import shutil; shutil.unpack_archive('${{ matrix.archive }}', 'sharpyc')"
+          chmod +x "sharpyc/${{ matrix.binary }}"
+
+      - name: Test Tools~/check.py
+        run: SHARPYC="$RUNNER_TEMP/sharpyc/${{ matrix.binary }}" python -m unittest discover -v -s Tools~/tests
+
   test:
     name: Run Unity Tests
     runs-on: ubuntu-latest

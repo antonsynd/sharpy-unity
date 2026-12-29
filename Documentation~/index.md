@@ -135,6 +135,45 @@ After each successful sync the package stores a fingerprint in `Library/Sharpy/f
 
 A compile that failed, including a missing compiler or a timeout, is not retried on focus until one of its inputs changes (installing the compiler, a new compiler path, a new timeout and a rebuilt C# assembly count), and a warning in the Console says it was skipped; saving a `.spy` and **Recompile All** always compile.
 
+## Checking Without the Editor
+
+`Tools~/check.py` in this package compiles every `.spy` file as the editor would and prints the errors, without Unity:
+
+```sh
+# In the project folder. macOS, Linux:
+python3 Library/PackageCache/com.antonsynd.sharpy@*/Tools~/check.py
+# Windows (PowerShell):
+python (Resolve-Path Library/PackageCache/com.antonsynd.sharpy@*/Tools~/check.py)
+```
+
+The folder in `Library/PackageCache/` changes its name with every version of the package, hence the `*`. For a package installed from disk, use the path of that folder. The command needs Python 3.9 or newer and no other packages.
+
+| Option | |
+|--------|---|
+| `--project <folder>` | The Unity project or a folder in it, when the current folder is not |
+| `--warnings` | Also show `sharpyc`'s warnings, which are otherwise only counted |
+
+| Exit code | |
+|-----------|---|
+| 0 | Every `.spy` file compiles. A file that `sharpyc` skips, such as one in a folder named `bin`, is named and counted apart, and does not change this |
+| 1 | There are errors, printed as `Assets/Scripts/player.spy:12:9: error SPY0200: ...`. Paths start at the current folder. In a pipe or a file the output is UTF-8, on Windows too |
+| 2 | It could not check: no project file, no compiler, a timeout, a crash of `sharpyc`, or Unity rebuilt a C# assembly meanwhile. The message says what to do |
+
+It works on a copy of the sources in a temporary folder and writes nothing into the project, so it may run while the editor is open. It takes as long as `sharpyc` does for the whole project, and stops at the **Timeout** of the settings.
+
+What it uses:
+
+- the `.spy` files as they are on disk now, including new ones and those in [Additional Module Paths](#sources-outside-assets) outside `Assets/`;
+- compiler path, timeout, root namespace and module paths from `ProjectSettings/SharpySettings.asset`;
+- the references from `Library/Sharpy/unity.spyproj`, which only the editor can work out. The editor must therefore have compiled the project once, and must do so again after you add an assembly definition or a plugin, change the reference settings, or update Unity.
+
+It reports two things that `sharpyc` cannot know:
+
+- **An outdated C# assembly.** `sharpyc` reads your C# from `Library/ScriptAssemblies/`, so a method you have just added to a C# script is missing until Unity has compiled it: `Type 'ScreenLook' has no member 'focus'`. When a script in an assembly definition has changed since the DLL was built, a note names both. Let Unity compile, then check again. The note does not change the exit code. A script that only looks new, as after a git checkout, is recognised by its hash in the `.pdb` beside the DLL. The `.pdb` can leave out a script without methods (only an enum or an interface), and there a checkout can still cause a note that is not needed.
+- **The standard library.** `sharpyc` brings its own, Unity does not. An import of a module whose DLL is not in the project is an error here (see [Standard Library](#standard-library-experimental)).
+
+It does not compile the generated C# together with your own C# scripts; only Unity does that. Nor does it look at the **Generated Output Path**, which the editor refuses, with an error in the Console, when the folder is not its own.
+
 ## Headless Builds (CI)
 
 The generated folder (`Assets/SharpyGenerated/` by default) is git-ignored. A CI checkout therefore starts with no generated C#, or with stale generated C# from a cache. When any C# script in the project uses a type generated from Sharpy, Unity's batch mode fails script compilation on load and quits before any editor code runs:

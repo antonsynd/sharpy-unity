@@ -69,7 +69,7 @@ Thumbs.db
 
 # Build tools temp
 .tmp/
-Tools~/build_tools/__pycache__/
+__pycache__/
 
 # Claude
 .claude/settings.local.json
