@@ -156,7 +156,7 @@ The folder in `Library/PackageCache/` changes its name with every version of the
 | Exit code | |
 |-----------|---|
 | 0 | Every `.spy` file compiles. A file that `sharpyc` skips, such as one in a folder named `bin`, is named and counted apart, and does not change this |
-| 1 | There are errors, printed as `Assets/Scripts/player.spy:12:9: error SPY0200: ...`. Paths start at the current folder |
+| 1 | There are errors, printed as `Assets/Scripts/player.spy:12:9: error SPY0200: ...`. Paths start at the current folder. In a pipe or a file the output is UTF-8, on Windows too |
 | 2 | It could not check: no project file, no compiler, a timeout, a crash of `sharpyc`, or Unity rebuilt a C# assembly meanwhile. The message says what to do |
 
 It works on a copy of the sources in a temporary folder and writes nothing into the project, so it may run while the editor is open. It takes as long as `sharpyc` does for the whole project, and stops at the **Timeout** of the settings.

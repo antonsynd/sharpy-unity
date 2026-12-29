@@ -649,9 +649,9 @@ def main(arguments=None):
     options = parser.parse_args(arguments)
 
     for stream in (sys.stdout, sys.stderr):
-        # A Windows pipe may not know every letter of a message.
+        # A pipe on Windows has an old code page, without most letters of a path.
         if hasattr(stream, "reconfigure"):
-            stream.reconfigure(errors="backslashreplace")
+            stream.reconfigure(encoding=None if stream.isatty() else "utf-8", errors="backslashreplace")
 
     # Without this a stopped command leaves its temporary folder behind.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(NOT_CHECKED))
