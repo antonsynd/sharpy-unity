@@ -150,14 +150,14 @@ The folder in `Library/PackageCache/` changes its name with every version of the
 
 | Option | |
 |--------|---|
-| `--project <folder>` | The Unity project, when the current folder is not in it |
+| `--project <folder>` | The Unity project or a folder in it, when the current folder is not |
 | `--warnings` | Also show `sharpyc`'s warnings, which are otherwise only counted |
 
 | Exit code | |
 |-----------|---|
-| 0 | Every `.spy` file compiles |
+| 0 | Every `.spy` file compiles. A file that `sharpyc` skips, such as one in a folder named `bin`, is named and counted apart, and does not change this |
 | 1 | There are errors, printed as `Assets/Scripts/player.spy:12:9: error SPY0200: ...`. Paths start at the current folder |
-| 2 | It could not check: no project file, no compiler, a timeout, a crash of `sharpyc`. The message says what to do |
+| 2 | It could not check: no project file, no compiler, a timeout, a crash of `sharpyc`, or Unity rebuilt a C# assembly meanwhile. The message says what to do |
 
 It works on a copy of the sources in a temporary folder and writes nothing into the project, so it may run while the editor is open. It takes as long as `sharpyc` does for the whole project, and stops at the **Timeout** of the settings.
 
@@ -169,10 +169,10 @@ What it uses:
 
 It reports two things that `sharpyc` cannot know:
 
-- **An outdated C# assembly.** `sharpyc` reads your C# from `Library/ScriptAssemblies/`, so a method you have just added to a C# script is missing until Unity has compiled it: `Type 'ScreenLook' has no member 'focus'`. When a script in an assembly definition is newer than the DLL, a note names both. Let Unity compile, then check again. The note does not change the exit code. It goes by the time of the files, so a git checkout can cause one that is not needed.
+- **An outdated C# assembly.** `sharpyc` reads your C# from `Library/ScriptAssemblies/`, so a method you have just added to a C# script is missing until Unity has compiled it: `Type 'ScreenLook' has no member 'focus'`. When a script in an assembly definition has changed since the DLL was built, a note names both. Let Unity compile, then check again. The note does not change the exit code. A script that only looks new, as after a git checkout, is recognised by its hash in the `.pdb` beside the DLL. The `.pdb` can leave out a script without methods (only an enum or an interface), and there a checkout can still cause a note that is not needed.
 - **The standard library.** `sharpyc` brings its own, Unity does not. An import of a module whose DLL is not in the project is an error here (see [Standard Library](#standard-library-experimental)).
 
-It does not compile the generated C# together with your own C# scripts; only Unity does that.
+It does not compile the generated C# together with your own C# scripts; only Unity does that. Nor does it look at the **Generated Output Path**, which the editor refuses, with an error in the Console, when the folder is not its own.
 
 ## Headless Builds (CI)
 

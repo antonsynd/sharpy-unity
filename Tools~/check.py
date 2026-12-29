@@ -16,14 +16,17 @@ Library/PackageCache, where nothing may be installed or written.
 """
 
 import argparse
+import hashlib
 import json
 import os
 import platform
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import traceback
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -57,20 +60,30 @@ class CannotCheck(Exception):
 
 def find_project(start):
     """The Unity project that holds the folder."""
+    if not start.is_dir():
+        raise CannotCheck(f"{start} is not a folder.")
     for folder in [start, *start.parents]:
         if (folder / "Assets").is_dir() and (folder / "ProjectSettings").is_dir():
             return folder
     raise CannotCheck(f"{start} is not in a Unity project. Run this in one, or pass --project.")
 
 
+# \xE9, \u0111, \U0001F600, or one letter. Unity writes any text with a diacritic so.
+ESCAPE = re.compile(r"\\(?:x([0-9A-Fa-f]{2})|u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|(.))")
+
+
+def unescape(match):
+    code = match.group(1) or match.group(2) or match.group(3)
+    return chr(int(code, 16)) if code else {"n": "\n", "t": "\t", "r": "\r"}.get(match.group(4), match.group(4))
+
+
 def unquote(value):
     if len(value) >= 2 and value[0] == value[-1] == "'":
         return value[1:-1].replace("''", "'")
     if len(value) >= 2 and value[0] == value[-1] == '"':
-        try:
-            return json.loads(re.sub(r"\\x([0-9A-Fa-f]{2})", r"\\u00\1", value))
-        except ValueError:
-            return value[1:-1]
+        # Two \u can be the halves of one character.
+        text = ESCAPE.sub(unescape, value[1:-1])
+        return text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
     return value
 
 
@@ -112,7 +125,7 @@ def timeout_setting(settings):
         seconds = int(text_setting(settings, "compilerTimeoutSeconds"))
     except ValueError:
         return DEFAULT_TIMEOUT
-    return seconds if seconds > 0 else DEFAULT_TIMEOUT
+    return min(seconds, (2**31 - 1) // 1000) if seconds > 0 else DEFAULT_TIMEOUT
 
 
 def editor_constant(file_name, name):
@@ -170,7 +183,8 @@ def read_project_file(project):
     try:
         root = ET.parse(path).getroot()
     except ET.ParseError as error:
-        raise CannotCheck(f"Cannot read {path} ({error}). Run Assets > Sharpy > Recompile All in Unity.")
+        raise CannotCheck(f"Cannot read {path} ({error}). If Unity is compiling now, try again; "
+                          "otherwise run Assets > Sharpy > Recompile All in Unity.")
 
     references = [(path.parent / item.get("Include", "")).resolve() for item in root.iter("Reference")]
     missing = [reference for reference in references if not reference.is_file()]
@@ -188,7 +202,13 @@ def read_project_file(project):
 
 
 def is_in(path, folder):
+    """Whether a path is a folder or in it, ignoring case as the editor does."""
     return (str(path).lower() + os.sep).startswith(str(folder).lower().rstrip(os.sep) + os.sep)
+
+
+def below(path, folder):
+    """A path relative to a folder that it is_in; relative_to minds the case."""
+    return Path(*path.parts[len(folder.parts):])
 
 
 def spy_files(folder, skip=lambda parent, name: False):
@@ -204,13 +224,18 @@ def spy_files(folder, skip=lambda parent, name: False):
                 yield (Path(parent) / name).relative_to(folder)
 
 
+def key(folder):
+    """What the editor compares folders by: it ignores case, on every system."""
+    return str(folder).lower()
+
+
 def outermost(folder, folders, project):
     """SharpyExternalSources.Outermost: the module path that already covers this one."""
     assets, library = project / "Assets", project / "Library"
     result = folder
 
     for other in folders:
-        if (other != result and is_in(result, other) and not is_in(other, assets)
+        if (key(other) != key(result) and is_in(result, other) and not is_in(other, assets)
                 and (is_in(other, library) or not is_in(folder, library))):
             result = other
     return result
@@ -219,8 +244,9 @@ def outermost(folder, folders, project):
 def collect_sources(project, module_paths):
     """What to compile: {path in the copy: original file}, and the module paths in the copy.
 
-    Assets/ is the root of the copy. As in SharpyExternalSources, a module path
-    outside Assets/ is copied to External/<its name>.
+    Assets/ is the root of the copy. The rest is a port of SharpyExternalSources
+    (Find and AddFiles): a module path outside Assets/ is copied to
+    External/<its name>. A test fails when the C# changes.
     """
     assets = project / "Assets"
     sources = {path.as_posix(): assets / path for path in spy_files(assets)}
@@ -229,32 +255,34 @@ def collect_sources(project, module_paths):
 
     def skip(parent, name):
         return (name.startswith(".")
-                or (name.lower() == "library" and (parent == project or (parent / "ProjectSettings").is_dir()))
-                or (name.lower() == "assets" and parent == project))
+                or (name.lower() == "library" and (key(parent) == key(project) or (parent / "ProjectSettings").is_dir()))
+                or (name.lower() == "assets" and key(parent) == key(project)))
 
     for folder in folders:
-        if is_in(folder, assets) or folder in names or outermost(folder, folders, project) != folder:
+        if is_in(folder, assets) or key(folder) in names:
             continue
         if not folder.is_dir():
             raise CannotCheck(
                 f"The Additional Module Path {folder} does not exist. Restore the folder, or remove it in "
                 "Project Settings > Sharpy.")
+        if outermost(folder, folders, project) != folder:
+            continue
 
         base = name = f"External/{folder.name or 'Root'}"
         number = 2
-        while any((source.lower() + "/").startswith(name.lower() + "/") for source in sources):
+        while any(is_in(used, Path(name)) for used in [*names.values(), *map(Path, sources)]):
             name, number = f"{base}_{number}", number + 1
 
-        names[folder] = name
+        names[key(folder)] = Path(name)
         sources.update({f"{name}/{path.as_posix()}": folder / path for path in spy_files(folder, skip)})
 
     in_copy = []
     for folder in folders:
         if is_in(folder, assets):
-            in_copy.append(os.path.relpath(folder, assets))
+            in_copy.append(str(below(folder, assets)))
         else:
             outer = outermost(folder, folders, project)
-            in_copy.append(os.path.join(names[outer], os.path.relpath(folder, outer)))
+            in_copy.append(str(names[key(outer)] / below(folder, outer)))
     return sources, in_copy
 
 
@@ -314,13 +342,15 @@ def run_compiler(compiler, project_file, timeout):
 def name_originals(text, copy, sources):
     """The compiler's text with each path in the copy replaced by the original's."""
     originals = {path.lower(): str(original) for path, original in sources.items()}
+    originals.update((path, str(original)) for path, original in sources.items())
     # Either slash, and any case: sharpyc lowercases the path in some errors (SPY0302).
     folder = r"[\\/]".join(re.escape(part) for part in re.split(r"[\\/]", str(copy)))
 
     def original(match):
-        return originals.get(match.group(1).replace("\\", "/").lower(), match.group(0))
+        path = match.group(1).replace("\\", "/")
+        return originals.get(path) or originals.get(path.lower(), match.group(0))
 
-    return re.sub(folder + r"[\\/]([^\n]*?\.spy)\b", original, text, flags=re.IGNORECASE)
+    return re.sub(folder + r"[\\/]([^\n]*?\.spy)\b(?![\\/])", original, text, flags=re.IGNORECASE)
 
 
 def parse_diagnostics(text):
@@ -347,7 +377,7 @@ def parse_diagnostics(text):
 def shown(path):
     """A path as an editor or a terminal opens it from here."""
     path = Path(path)
-    return (path.relative_to(Path.cwd()) if is_in(path, Path.cwd()) else path).as_posix()
+    return (below(path, Path.cwd()) if is_in(path, Path.cwd()) else path).as_posix()
 
 
 def format_diagnostic(severity, code, message, path="", line="", column=""):
@@ -366,6 +396,11 @@ def is_ignored(name):
     return name.startswith(".") or name.endswith("~") or name.lower() == "cvs" or name.lower().endswith(".tmp")
 
 
+def without_text(line):
+    """A line of C# with its strings emptied, except interpolated ones, which hold code."""
+    return re.sub(r"""'(?:[^'\\]|\\.)'|\$?"(?:[^"\\]|\\.)*\"""", lambda text: text[0] if text[0][0] == "$" else '""', line)
+
+
 def stdlib_modules(generated, table):
     """SharpyStdlibDetector.FindModules: the stdlib modules that generated C# needs."""
     modules = set()
@@ -373,7 +408,7 @@ def stdlib_modules(generated, table):
     for line in generated.splitlines():
         if line.lstrip().startswith(("//", "#")):
             continue
-        for name in SHARPY_NAME.findall(line):
+        for name in SHARPY_NAME.findall(without_text(line)):
             while name and name not in table:
                 name = name.rpartition(".")[0]
             if name:
@@ -385,7 +420,11 @@ def is_stdlib_installed(project):
     """Whether Sharpy.Stdlib.dll is in Assets/ or in a package."""
     dll = editor_constant("SharpyStdlibInstaller.cs", "StdlibDllName").lower()
     packages = project / "Packages"
-    places = [project / "Assets", packages, project / "Library" / "PackageCache"]
+    # The cache can still hold a package that was removed.
+    active = read_json(packages / "packages-lock.json").get("dependencies")
+    places = [project / "Assets", packages]
+    places += [folder for folder in (project / "Library" / "PackageCache").glob("*")
+               if active is None or folder.name.partition("@")[0] in active]
     places += [packages / source[len("file:"):]
                for source in read_json(packages / "manifest.json").get("dependencies", {}).values()
                if source.startswith("file:")]
@@ -442,8 +481,15 @@ def read_json(path):
         return {}
 
 
+def predefined_assembly(script, assets):
+    """Unity's assembly for a script without an assembly definition, if a .spy can use it."""
+    folders = [name.lower() for name in script.parent.parts[len(assets.parts):]] if is_in(script, assets) else []
+    is_first = folders[:1] in (["plugins"], ["standard assets"], ["pro standard assets"]) and "editor" not in folders
+    return "Assembly-CSharp-firstpass" if is_first else ""
+
+
 def assembly_sources(project, generated_folder):
-    """{assembly name: its .cs files}, for the asmdefs in Assets/ and in packages inside the project."""
+    """{assembly name: its .cs files}, for the scripts in Assets/ and in packages inside the project."""
     folders_of, guids, scripts = {}, {}, []
 
     for top in (project / "Assets", project / "Packages"):
@@ -467,24 +513,32 @@ def assembly_sources(project, generated_folder):
     result = {}
     for script in scripts:
         # The nearest one above a script owns it.
-        owner = next((folders_of[folder] for folder in script.parents if folder in folders_of), "")
+        owner = next((folders_of[folder] for folder in script.parents if folder in folders_of),
+                     predefined_assembly(script, project / "Assets"))
         result.setdefault(guids.get(owner.lower(), owner), []).append(script)
     return result
 
 
-def is_older(dll, script, project):
-    """Whether the DLL was built before the script had its present text."""
+def is_outdated(dll, debug_data, script, project):
+    """Whether the DLL was built without the present text of the script."""
     built = dll.stat().st_mtime
+    # In a second git worktree the project file can name the DLLs of the first.
+    # The time of a file here says nothing about those.
+    other = dll.parent.parent.parent
+    is_own = other.samefile(project)
 
-    if script.stat().st_mtime <= built:
+    if is_own and script.stat().st_mtime <= built:
         return False
 
-    # In a second git worktree the project file can name the DLLs of the first,
-    # and a checkout makes every file new. Then the text there decides.
-    other = dll.parent.parent.parent
+    # A git checkout makes files new without changing them, and Unity does not
+    # rebuild for that. The DLL's .pdb holds the SHA-256 of each script.
+    text = script.read_bytes()
+    if hashlib.sha256(text).digest() in debug_data:
+        return False
+
+    # Changed, or a script without any method, which the .pdb may leave out.
     twin = other / script.relative_to(project)
-    return not (other != project and twin.is_file() and twin.stat().st_mtime <= built
-                and twin.read_bytes() == script.read_bytes())
+    return is_own or not (twin.is_file() and twin.stat().st_mtime <= built and twin.read_bytes() == text)
 
 
 def outdated_assemblies(project, references, generated_folder):
@@ -494,13 +548,15 @@ def outdated_assemblies(project, references, generated_folder):
     notes = []
 
     for dll in dlls:
-        newer = [script for script in scripts_of.get(dll.stem, []) if is_older(dll, script, project)]
-        if newer:
-            newest = max(newer, key=lambda script: script.stat().st_mtime)
-            others = f" and {len(newer) - 1} more" if len(newer) > 1 else ""
+        pdb = dll.with_suffix(".pdb")
+        debug_data = pdb.read_bytes() if pdb.is_file() else b""
+        changed = [script for script in scripts_of.get(dll.stem, []) if is_outdated(dll, debug_data, script, project)]
+        if changed:
+            newest = max(changed, key=lambda script: script.stat().st_mtime)
+            others = f" and {len(changed) - 1} more" if len(changed) > 1 else ""
             notes.append(
-                f"note: {shown(dll)} is older than {shown(newest)}{others}. sharpyc reads the DLL, so what it says about "
-                f"the types in {dll.stem} can be wrong: let Unity compile first, then check again.")
+                f"note: {shown(dll)} is out of date with {shown(newest)}{others}. sharpyc reads the DLL, so what it says "
+                f"about the types in {dll.stem} can be wrong: let Unity compile first, then check again.")
     return notes
 
 
@@ -518,6 +574,14 @@ def not_compiled(sources, emitted):
                 else "was not compiled: sharpyc produced no C# for it.", original)
 
 
+def stamp(path):
+    try:
+        status = path.stat()
+        return status.st_mtime_ns, status.st_size
+    except OSError:
+        return None
+
+
 def check(project, show_warnings):
     settings = read_settings(project)
     sources, module_paths = collect_sources(project, list_setting(settings, "additionalModulePaths"))
@@ -528,6 +592,7 @@ def check(project, show_warnings):
 
     root, references = read_project_file(project)
     compiler = find_compiler(project, settings)
+    before = [stamp(path) for path in references]
     work = Path(tempfile.mkdtemp(prefix="sharpy-check-")).resolve()
 
     try:
@@ -541,10 +606,14 @@ def check(project, show_warnings):
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
+    for path, old in zip(references, before):
+        if stamp(path) != old:
+            raise CannotCheck(f"Unity compiled at the same moment: {shown(path)} has changed. Check again.")
+
     diagnostics = parse_diagnostics(stderr) + parse_diagnostics(stdout)
     errors = [format_diagnostic(*each) for each in diagnostics if each[0] == "error"]
     warnings = [format_diagnostic(*each) for each in diagnostics if each[0] == "warning"]
-    remarks = []
+    skipped = []
 
     # 1: Sharpy errors. 2: the generated C# does not compile. Anything else is a crash.
     if result.returncode not in (0, 1, 2) or (result.returncode and not errors):
@@ -554,16 +623,18 @@ def check(project, show_warnings):
 
     if result.returncode == 0:
         errors = stdlib_errors(project, sources, emitted)
-        remarks += not_compiled(sources, emitted)
+        skipped = list(not_compiled(sources, emitted))
 
     output = text_setting(settings, "generatedOutputPath") or DEFAULT_OUTPUT
-    remarks += outdated_assemblies(project, references, Path(os.path.abspath(project / output)))
+    notes = outdated_assemblies(project, references, Path(os.path.abspath(project / output)))
 
-    for line in (warnings if show_warnings else []) + errors + remarks:
+    for line in (warnings if show_warnings else []) + errors + skipped + notes:
         print(line)
 
     hidden = "" if show_warnings or not warnings else " (--warnings shows them)"
-    counts = f"{len(sources)} .spy files, {len(errors)} errors, {len(warnings)} warnings{hidden}"
+    counts = f"{len(sources) - len(skipped)} .spy files, {len(errors)} errors, {len(warnings)} warnings{hidden}"
+    if skipped:
+        counts += f", {len(skipped)} files not compiled"
     print(f"{'FAILED' if errors else 'ok'}: {counts}")
     return ERRORS if errors else OK
 
@@ -582,10 +653,17 @@ def main(arguments=None):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="backslashreplace")
 
+    # Without this a stopped command leaves its temporary folder behind.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(NOT_CHECKED))
+
     try:
         return check(find_project(Path(os.path.abspath(options.project))), options.warnings)
     except (CannotCheck, OSError) as reason:
         print(f"could not check: {reason}", file=sys.stderr)
+    except Exception:
+        # Python's own exit code for this is 1, which here means errors in the sources.
+        traceback.print_exc()
+        print("could not check: this is a bug in check.py", file=sys.stderr)
     return NOT_CHECKED
 
 

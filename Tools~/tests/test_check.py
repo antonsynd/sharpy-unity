@@ -8,11 +8,14 @@ With SHARPYC, RealCompiler runs the real one as well (CI does, on Linux, macOS
 and Windows). No Unity needed, and only the standard library.
 """
 
+import hashlib
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -26,7 +29,8 @@ from build_tools.check_metas import is_skipped_name  # noqa: E402
 from build_tools.smoke_sample import read_cs_string_array, read_cs_verbatim_regex  # noqa: E402
 
 # Obeys `#! <what> <argument>` lines in the .spy files: error, warning, lowercase
-# (an error with its path in lower case), cs (a line of generated C#), exit, sleep.
+# (an error with its path in lower case), cs (a line of generated C#), exit, sleep,
+# rebuild (writes a DLL, as Unity does when it compiles at the same moment).
 STAND_IN = r'''
 import os, sys, time, xml.etree.ElementTree as ET
 from pathlib import Path
@@ -41,7 +45,7 @@ for path in [item.get("Include") for item in root.iter("ModulePath")]:
     assert os.path.isdir(path), path
 for spy in sorted(source_root.rglob("*.spy")):
     relative = spy.relative_to(source_root)
-    if "bin" in relative.parts:
+    if "bin" in relative.parts or spy.is_dir():
         continue
     lines, generated = spy.read_text(encoding="utf-8").splitlines(), ["// C#"]
     for number, line in enumerate(lines, 1):
@@ -60,6 +64,8 @@ for spy in sorted(source_root.rglob("*.spy")):
             code = int(argument)
         elif what == "sleep":
             time.sleep(float(argument))
+        elif what == "rebuild":
+            Path(argument).write_text("another")
     target = emit / relative.with_suffix(".cs")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text("\n".join(generated), encoding="utf-8")
@@ -165,11 +171,26 @@ class Answers(ProjectTest):
         output = self.assert_check(1, cwd=self.project / "Assets")
         self.assertIn("Scripts/bad.spy:1:4: error SPY0200: no", output.splitlines())
         output = self.assert_check(1, arguments=["--project", str(self.project)], cwd=self.top.parent)
-        self.assertIn("My Game/Assets/Scripts/bad.spy:1:4: error", output)
+        path = (self.project / "Assets/Scripts/bad.spy").relative_to(self.top.parent).as_posix()
+        self.assertIn(path + ":1:4: error SPY0200: no", output.splitlines())
+
+    @unittest.skipIf(sys.platform == "linux", "there it is another folder")
+    def test_project_named_in_another_case(self):
+        self.write("Assets/bad.spy", "#! error no\n")
+        self.assert_check(1, "Assets/bad.spy:1:4: error", arguments=["--project", str(self.top / "my game")])
 
     def test_path_in_lower_case_is_found(self):
         self.write("Assets/Scripts/Bad.spy", "#! lowercase circular import\n")
         self.assert_check(1, "Assets/Scripts/Bad.spy:1:4: error")
+
+    def test_folder_named_like_a_source(self):
+        self.write("Assets/Group.spy/bad.spy", "#! error no\n")
+        self.assert_check(1, "Assets/Group.spy/bad.spy:1:4: error")
+
+    def test_names_that_differ_only_in_case(self):
+        sources = {name: Path("/project/Assets") / name for name in ("Bad.spy", "bad.spy")}
+        text = check.name_originals("/copy/Bad.spy:1\n/copy/bad.spy:2", Path("/copy"), sources)
+        self.assertEqual(f"{sources['Bad.spy']}:1\n{sources['bad.spy']}:2", text)
 
     def test_files_added_and_removed_since_the_project_file(self):
         (self.project / "Assets/Scripts/good.spy").unlink()
@@ -194,7 +215,8 @@ class Answers(ProjectTest):
 
     def test_source_that_sharpyc_skips_is_named(self):
         self.write("Assets/bin/lost.spy", "")
-        self.assert_check(0, 'Assets/bin/lost.spy: warning: was not compiled: sharpyc skips folders named "bin"')
+        self.assert_check(0, 'Assets/bin/lost.spy: warning: was not compiled: sharpyc skips folders named "bin"',
+                          "ok: 1 .spy files, 0 errors, 0 warnings, 1 files not compiled")
 
 
 class CannotCheck(ProjectTest):
@@ -225,6 +247,31 @@ class CannotCheck(ProjectTest):
         self.settings(compilerTimeoutSeconds=1)
         self.assert_check(2, "longer than 1 seconds")
 
+    def test_assembly_rebuilt_at_the_same_moment(self):
+        self.write("Assets/odd.spy", f"#! rebuild {self.reference}\n#! error Type 'Look' has no member 'focus'\n")
+        self.assert_check(2, "Unity compiled at the same moment", "Native.dll")
+
+    def test_crash_of_the_command_itself_is_not_an_error_in_the_sources(self):
+        (self.project / "ProjectSettings/SharpySettings.asset").write_bytes(b"  rootNamespace: \xff\n")
+        self.assert_check(2, "could not check", "UnicodeDecodeError")
+
+    @unittest.skipIf(os.name == "nt", "Windows has no such signal")
+    def test_temporary_folder_is_removed_when_told_to_stop(self):
+        self.write("Assets/slow.spy", "#! sleep 60\n")
+        process = subprocess.Popen(
+            [sys.executable, "-B", str(CHECK)], cwd=self.project, env=dict(os.environ, TMPDIR=str(self.temporary)))
+        for _ in range(200):
+            # The stand-in has made this: it runs.
+            if list(self.temporary.glob("*/bin")):
+                break
+            time.sleep(0.1)
+        process.terminate()
+        self.assertEqual(2, process.wait(30))
+        self.assertEqual([], list(self.temporary.iterdir()))
+
+    def test_folder_that_does_not_exist(self):
+        self.assert_check(2, "Nowhere is not a folder", arguments=["--project", "Nowhere"])
+
     def test_not_a_unity_project(self):
         self.assert_check(2, "not in a Unity project", cwd=self.top)
 
@@ -253,34 +300,41 @@ class OutdatedAssembly(ProjectTest):
 
     def test_newer_script_is_named_and_the_answer_stays(self):
         self.write("Assets/Native/Sub/Look.cs", "", age=50)
-        note = "Library/ScriptAssemblies/Native.dll is older than Assets/Native/Sub/Look.cs."
+        note = "Library/ScriptAssemblies/Native.dll is out of date with Assets/Native/Sub/Look.cs."
         self.assert_check(0, note, "let Unity compile first")
         self.write("Assets/bad.spy", "#! error Type 'Look' has no member 'focus'\n")
         self.assert_check(1, note)
 
     def test_current_assembly_is_not_mentioned(self):
         self.write("Assets/Native/Look.cs", "", age=150)
-        self.assertNotIn("older", self.assert_check(0))
+        self.assertNotIn("out of date", self.assert_check(0))
 
     def test_only_its_own_scripts_count(self):
         self.write("Assets/Other.cs", "", age=50)
         self.write("Assets/Native/Tests/Tests.asmdef", '{ "name": "Tests" }')
         self.write("Assets/Native/Tests/Test.cs", "", age=50)
         self.write("Assets/Native/Ignored~/Draft.cs", "", age=50)
-        self.assertNotIn("older", self.assert_check(0))
+        self.assertNotIn("out of date", self.assert_check(0))
 
     def test_generated_scripts_do_not_count(self):
         self.write("Assets/Native/Generated/good.cs", "", age=50)
-        self.assert_check(0, "older than Assets/Native/Generated/good.cs")
+        self.assert_check(0, "out of date with Assets/Native/Generated/good.cs")
         self.settings(generatedOutputPath="Assets/Native/Generated")
-        self.assertNotIn("older", self.assert_check(0))
+        self.assertNotIn("out of date", self.assert_check(0))
+
+    def test_plugins_without_a_definition(self):
+        self.write_project_file(self.write("Library/ScriptAssemblies/Assembly-CSharp-firstpass.dll", "", age=100))
+        self.write("Assets/Plugins/Editor/Tool.cs", "", age=50)
+        self.assertNotIn("out of date", self.assert_check(0))
+        self.write("Assets/Plugins/Sound/Sound.cs", "", age=50)
+        self.assert_check(0, "firstpass.dll is out of date with Assets/Plugins/Sound/Sound.cs.")
 
     def test_assembly_reference_adds_scripts(self):
         for number, reference in enumerate(("Native", "GUID:0123abcd")):
             with self.subTest(reference):
                 self.write(f"Assets/More{number}/More.asmref", '{ "reference": "%s" }' % reference)
                 script = self.write(f"Assets/More{number}/More.cs", "", age=50)
-                self.assert_check(0, f"older than Assets/More{number}/More.cs")
+                self.assert_check(0, f"out of date with Assets/More{number}/More.cs")
                 script.unlink()
 
     def test_second_checkout_that_uses_the_dll_of_the_first(self):
@@ -295,9 +349,22 @@ class OutdatedAssembly(ProjectTest):
         self.write_project_file(dll)
 
         self.write("Assets/Native/Look.cs", "one", age=50)
-        self.assertNotIn("older", self.assert_check(0))
-        self.write("Assets/Native/Look.cs", "two", age=50)
-        self.assert_check(0, "older than Assets/Native/Look.cs")
+        self.assertNotIn("out of date", self.assert_check(0))
+        # What counts is the text there, not the times here.
+        for age in (50, 150):
+            self.write("Assets/Native/Look.cs", "two", age=age)
+            self.assert_check(0, "out of date with Assets/Native/Look.cs")
+        self.write("Assets/Native/Look.cs", "one")
+        self.write("Assets/Native/New.cs", "", age=150)
+        self.assert_check(0, "out of date with Assets/Native/New.cs")
+
+    def test_script_that_a_checkout_made_new(self):
+        script = self.write("Assets/Native/Look.cs", "class Look { }\r\n", age=50)
+        debug = self.reference.with_suffix(".pdb")
+        debug.write_bytes(b"BSJB Look.cs " + hashlib.sha256(script.read_bytes()).digest() + b" more")
+        self.assertNotIn("out of date", self.assert_check(0))
+        self.write("Assets/Native/Look.cs", "class Look { int focus; }\n", age=50)
+        self.assert_check(0, "out of date with Assets/Native/Look.cs")
 
 
 class StandardLibrary(ProjectTest):
@@ -315,6 +382,23 @@ class StandardLibrary(ProjectTest):
         self.write("../shared/Sharpy.Stdlib.dll", "")
         self.write("Packages/manifest.json", '{ "dependencies": { "a": "1.0.0", "b": "file:../../shared" } }')
         self.assert_check(0)
+
+    def test_dll_in_a_package_that_was_removed(self):
+        self.write("Assets/sums.spy", MATH)
+        self.write("Library/PackageCache/com.example.stdlib@0123/Sharpy.Stdlib.dll", "")
+        self.assert_check(0)
+        self.write("Packages/packages-lock.json", '{ "dependencies": { "com.example.stdlib": { "version": "1.0.0" } } }')
+        self.assert_check(0)
+        self.write("Packages/packages-lock.json", '{ "dependencies": { "com.example.other": { "version": "1.0.0" } } }')
+        self.assert_check(1)
+
+    def test_text_is_not_the_stdlib(self):
+        self.write("Assets/text.spy", '#! cs return "a \\" Sharpy.Json" + \'"\' + "Sharpy.Json";\n')
+        self.assert_check(0)
+        self.write("Assets/text.spy", '#! cs return "a" + Sharpy.Json.Dumps("b") + $"{x}";\n')
+        self.assert_check(1, "'json'")
+        self.write("Assets/text.spy", '#! cs return $"{Sharpy.Json.Dumps(x)}";\n')
+        self.assert_check(1, "'json'")
 
     def test_own_types_and_comments_are_not_the_stdlib(self):
         self.write("Assets/own.spy", "#! cs // Sharpy.Json\n#! cs new Game.Sharpy.Json(new Sharpy.List<int>());\n")
@@ -342,6 +426,18 @@ class Settings(ProjectTest):
         self.assertEqual(["../Shared and folded"], check.list_setting(settings, "additionalModulePaths"))
         self.assertEqual([], check.list_setting(settings, "additionalReferences"))
         self.assertEqual(check.DEFAULT_TIMEOUT, check.timeout_setting(settings))
+
+    def test_escapes_in_double_quotes(self):
+        for written, value in (
+                (r'"D:\\xEd\\Spi\xEAle"', "D:\\xEd\\Spi\u00eale"),
+                (r'"Tr\xE0 \u0111\U0001F600\uD83D\uDE00"', "Tr\u00e0 \u0111\U0001F600\U0001F600"),
+                (r'"a\  \"b\"\t"', 'a  "b"\t')):
+            with self.subTest(written):
+                self.assertEqual(value, check.unquote(written))
+
+    def test_timeout_that_is_too_long_for_the_system(self):
+        self.settings(compilerTimeoutSeconds=2**31 - 1)
+        self.assert_check(0)
 
     def test_root_namespace_reaches_the_compiler(self):
         self.write("Assets/odd.spy", "#! exit 3\n")
@@ -375,6 +471,28 @@ class ModulePaths(ProjectTest):
     def test_missing_folder(self):
         self.settings(additionalModulePaths=["../Gone"])
         self.assert_check(2, "Gone does not exist")
+        # Also inside another one, where the editor refuses it too.
+        self.write("../Shared/helper.spy", "")
+        self.settings(additionalModulePaths=["../Shared", "../Shared/Gone"])
+        self.assert_check(2, "Gone does not exist")
+
+    def test_same_folder_in_another_case(self):
+        # Is one folder on macOS and Windows; the editor ignores case everywhere.
+        self.write("../Shared/helper.spy", "")
+        self.write("../shared/helper.spy", "")
+        sources, modules = check.collect_sources(self.project, ["../Shared", "../shared"])
+        self.assertEqual({"Scripts/good.spy", "External/Shared/helper.spy"}, set(sources))
+        self.assertEqual(["External/Shared"] * 2, [Path(path).as_posix() for path in modules])
+
+    def test_folder_inside_assets_in_another_case(self):
+        _, modules = check.collect_sources(self.project, ["assets/Scripts", "Assets"])
+        self.assertEqual(["Scripts", "."], modules)
+
+    def test_letters_with_diacritics(self):
+        shared = self.write("../Đồ chung/bánh.spy", "#! error no\n").resolve()
+        self.write("Assets/Cảnh/phở.spy", "#! lowercase no\n")
+        self.settings(additionalModulePaths=[r'"../\u0110\u1ED3 chung"'])
+        self.assert_check(1, "Assets/Cảnh/phở.spy:1:4: error", shared.as_posix() + ":1:4: error")
 
 
 class SameRulesAsTheEditor(unittest.TestCase):
@@ -402,9 +520,40 @@ class SameRulesAsTheEditor(unittest.TestCase):
         for name in ("a.cs", ".git", "Samples~", "CVS", "a.TMP", "tmp"):
             self.assertEqual(is_skipped_name(name), check.is_ignored(name), name)
 
+    def test_module_paths(self):
+        """collect_sources is a port of these methods. If this fails, the C# has
+        changed: change collect_sources too, add a test, then put the new number here."""
+        code = self.source("SharpyExternalSources.cs")
+        code = code[code.index("public static SharpyExternalSources Find("):code.index("public bool Contains(")]
+        code = re.sub(r"//.*", "", code)
+        digest = hashlib.sha256("".join(code.split()).encode()).hexdigest()
+        self.assertEqual("66b9eb1892834891", digest[:16])
+
     def test_command_line(self):
         self.assertIn('$"project \\"{spyprojPath}\\" --emit-cs-to \\"{outputDir}\\" --no-deps"',
                       self.source("SharpyCompilerBridge.cs"))
+
+
+class Documentation(ProjectTest):
+    def test_command_as_the_readme_has_it(self):
+        """The line for this system, in the shell it is for, on a package in Library/PackageCache."""
+        line = {"nt": "python (Resolve-Path Library/PackageCache/com.antonsynd.sharpy@*/Tools~/check.py)"}.get(
+            os.name, "python3 Library/PackageCache/com.antonsynd.sharpy@*/Tools~/check.py")
+        for page in ("README.md", "Documentation~/index.md"):
+            self.assertIn(line, (ROOT / page).read_text(encoding="utf-8").splitlines())
+
+        package = self.project / "Library/PackageCache/com.antonsynd.sharpy@0123456789ab"
+        shutil.copytree(ROOT / "Editor", package / "Editor")
+        (package / "Tools~").mkdir()
+        shutil.copy(CHECK, package / "Tools~")
+        before = sorted(package.rglob("*"))
+
+        shell = ["powershell", "-NoProfile", "-Command"] if os.name == "nt" else ["sh", "-c"]
+        path = os.path.dirname(sys.executable) + os.pathsep + os.environ["PATH"]
+        result = subprocess.run([*shell, line], cwd=self.project, env=dict(os.environ, PATH=path),
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8")
+        self.assertEqual((0, "ok: 1 .spy files, 0 errors, 0 warnings\n"), (result.returncode, result.stdout))
+        self.assertEqual(before, sorted(package.rglob("*")))
 
 
 @unittest.skipUnless(os.environ.get("SHARPYC"), "SHARPYC does not name a sharpyc")
