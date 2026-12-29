@@ -200,7 +200,8 @@ def spy_files(folder, skip=lambda parent, name: False):
     def stop(error):
         raise CannotCheck(f"Cannot read {error.filename}: {error.strerror}.")
 
-    for parent, folders, files in os.walk(folder, onerror=stop):
+    # Linked folders too, as sharpyc and Unity do.
+    for parent, folders, files in os.walk(folder, onerror=stop, followlinks=True):
         folders[:] = sorted(name for name in folders if not skip(Path(parent), name))
         for name in sorted(files):
             if name.lower().endswith(".spy") and not skip(Path(parent), name):
@@ -395,7 +396,7 @@ def is_stdlib_installed(project):
         pass
 
     for place in places:
-        for _, folders, files in os.walk(place):
+        for _, folders, files in os.walk(place, followlinks=True):
             folders[:] = [name for name in folders if not is_ignored(name)]
             if any(name.lower() == "sharpy.stdlib.dll" for name in files):
                 return True
@@ -443,7 +444,7 @@ def assembly_sources(project, generated_folder):
     folders_of, guids, scripts = {}, {}, []
 
     for top in (project / "Assets", project / "Packages"):
-        for parent, folders, files in os.walk(top):
+        for parent, folders, files in os.walk(top, followlinks=True):
             parent = Path(parent)
             folders[:] = [name for name in folders
                           if not is_ignored(name) and parent / name != generated_folder]

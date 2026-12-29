@@ -165,6 +165,12 @@ class Answers(ProjectTest):
         self.write("Assets/New/two.spy", "#! error new\n")
         self.assert_check(1, "Assets/New/two.spy:1:4", "2 .spy files")
 
+    @unittest.skipIf(os.name == "nt", "links need a privilege on Windows")
+    def test_linked_folder_is_compiled(self):
+        self.write("../Elsewhere/linked.spy", "#! error no\n")
+        (self.project / "Assets/Linked").symlink_to(self.top / "Elsewhere", target_is_directory=True)
+        self.assert_check(1, "Assets/Linked/linked.spy:1:4: error")
+
     def test_warnings_are_counted_and_shown_when_asked(self):
         self.write("Assets/warn.spy", "#! warning unused\n")
         self.assertNotIn("unused", self.assert_check(0, "1 warnings (--warnings shows them)"))

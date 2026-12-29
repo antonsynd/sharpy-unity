@@ -98,7 +98,8 @@ jobs:
           find /opt/unity -name nunit.framework.dll 2>/dev/null
 
   # Tools~/check.py runs on users' machines, not only on Linux. Python 3.9 is
-  # the oldest it supports: the one in Apple's Command Line Tools.
+  # the oldest it supports: the one in Apple's Command Line Tools. There is no
+  # 3.9 for ubuntu-latest, which tests the newest instead.
   check-command:
     name: Check command (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -106,9 +107,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, archive: sharpyc-linux-x64.tar.gz, binary: sharpyc }
-          - { os: macos-latest, archive: sharpyc-osx-arm64.tar.gz, binary: sharpyc }
-          - { os: windows-latest, archive: sharpyc-win-x64.zip, binary: sharpyc.exe }
+          - { os: ubuntu-latest, python: '3.x', archive: sharpyc-linux-x64.tar.gz, binary: sharpyc }
+          - { os: macos-latest, python: '3.9', archive: sharpyc-osx-arm64.tar.gz, binary: sharpyc }
+          - { os: windows-latest, python: '3.9', archive: sharpyc-win-x64.zip, binary: sharpyc.exe }
     defaults:
       run:
         shell: bash
@@ -117,7 +118,7 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.9'
+          python-version: ${{ matrix.python }}
 
       - name: Download the pinned sharpyc
         run: |
