@@ -41,8 +41,9 @@ SHARPY_NAME = re.compile(r"(?<![\w.])(?:global::)?(Sharpy(?:\.[A-Za-z_][A-Za-z0-
 # SharpyProjectCompiler.SkippedSegments.
 SKIPPED_FOLDERS = ("bin", "obj", ".sharpy-crash")
 
-# SharpySettings.DefaultCompilerTimeoutSeconds.
+# SharpySettings: DefaultCompilerTimeoutSeconds and generatedOutputPath.
 DEFAULT_TIMEOUT = 30
+DEFAULT_OUTPUT = "Assets/SharpyGenerated"
 
 
 class CannotCheck(Exception):
@@ -74,11 +75,11 @@ def unquote(value):
 
 
 def read_settings(project):
-    """ProjectSettings/SharpySettings.asset: each field a string or a list of them.
+    """ProjectSettings/SharpySettings.asset: {field: [what follows the colon, list items...]}.
 
     Reads the little of YAML that Unity writes for this one flat object.
     """
-    path = project / "ProjectSettings" / "SharpySettings.asset"
+    path = project / editor_constant("SharpySettings.cs", "AssetPath")
     fields, key = {}, None
 
     for line in path.read_text(encoding="utf-8").splitlines() if path.is_file() else []:
@@ -93,22 +94,16 @@ def read_settings(project):
         elif line.startswith("    ") and key:
             # Unity folds a long value at a space.
             fields[key][-1] += " " + line.strip()
-
-    # The first entry is what follows the colon, the others are list items.
-    return {
-        key: [unquote(value) for value in values[1:]] if len(values) > 1 else unquote(values[0])
-        for key, values in fields.items()
-    }
+    return fields
 
 
 def text_setting(settings, name):
-    value = settings.get(name, "")
-    return value.strip() if isinstance(value, str) else ""
+    return unquote(settings.get(name, [""])[0]).strip()
 
 
 def list_setting(settings, name):
-    value = settings.get(name)
-    return [entry.strip() for entry in value if entry.strip()] if isinstance(value, list) else []
+    entries = [unquote(value).strip() for value in settings.get(name, [])[1:]]
+    return [entry for entry in entries if entry]
 
 
 def timeout_setting(settings):
@@ -163,9 +158,10 @@ def find_compiler(project, settings):
     return found[0]
 
 
-def read_references(project):
-    """The assemblies the editor last compiled the .spy files against."""
-    path = project / "Library" / "Sharpy" / "unity.spyproj"
+def read_project_file(project):
+    """The project file of the editor's last compile, and the assemblies it names."""
+    path = (project / editor_constant("SharpyProjectCompiler.cs", "LibraryFolder")
+            / editor_constant("SharpyProjectCompiler.cs", "ProjectFileName"))
 
     if not path.is_file():
         raise CannotCheck(
@@ -183,7 +179,7 @@ def read_references(project):
         raise CannotCheck(
             f"The project file names {len(missing)} assemblies that do not exist (any more), such as "
             f"{missing[0]}. Open the project in Unity, which writes a new one.")
-    return references
+    return root, references
 
 
 # ---------------------------------------------------------------------------
@@ -262,8 +258,8 @@ def collect_sources(project, module_paths):
     return sources, in_copy
 
 
-def write_project(work, sources, module_paths, namespace, references):
-    """The copy of the sources and a project file for it, like SharpyProjectFile.Build's."""
+def write_project(work, root, sources, module_paths, namespace, references):
+    """The copy of the sources, and the editor's project file changed to compile that."""
     copy = work / "src"
 
     for path, original in sources.items():
@@ -271,16 +267,17 @@ def write_project(work, sources, module_paths, namespace, references):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(original.read_bytes())
 
-    root = ET.Element("Project")
-    properties = ET.SubElement(root, "PropertyGroup")
+    properties = root.find("PropertyGroup")
+    if properties is None:
+        properties = ET.SubElement(root, "PropertyGroup")
     for name, value in (
             ("RootNamespace", namespace or editor_constant("SharpyProjectFile.cs", "DefaultRootNamespace")),
-            ("OutputType", "library"),
-            ("TargetFramework", editor_constant("SharpyProjectFile.cs", "TargetFramework")),
-            ("AssemblyName", editor_constant("SharpyProjectFile.cs", "AssemblyName")),
             ("SourceRoot", "src")):
-        ET.SubElement(properties, name).text = value
+        element = properties.find(name)
+        (ET.SubElement(properties, name) if element is None else element).text = value
 
+    for group in root.findall("ItemGroup"):
+        root.remove(group)
     items = ET.SubElement(root, "ItemGroup")
     ET.SubElement(items, "SourceFile", Include="src/**/*.spy")
     for path in module_paths:
@@ -354,8 +351,9 @@ def shown(path):
 
 
 def format_diagnostic(severity, code, message, path="", line="", column=""):
-    position = ":".join(part for part in (shown(path) if path else "", str(line), str(column)) if part)
-    return f"{position + ': ' if position else ''}{severity}{' ' + code if code else ''}: {message}"
+    position = [str(part) for part in (path and shown(path), line, column) if part]
+    label = f"{severity} {code}".rstrip()
+    return ": ".join([*filter(None, [":".join(position)]), label, message])
 
 
 # ---------------------------------------------------------------------------
@@ -364,8 +362,8 @@ def format_diagnostic(severity, code, message, path="", line="", column=""):
 
 
 def is_ignored(name):
-    """Files and folders Unity does not import."""
-    return name.startswith(".") or name.endswith("~")
+    """Files and folders Unity does not import (as in build_tools/check_metas.py)."""
+    return name.startswith(".") or name.endswith("~") or name.lower() == "cvs" or name.lower().endswith(".tmp")
 
 
 def stdlib_modules(generated, table):
@@ -385,29 +383,38 @@ def stdlib_modules(generated, table):
 
 def is_stdlib_installed(project):
     """Whether Sharpy.Stdlib.dll is in Assets/ or in a package."""
+    dll = editor_constant("SharpyStdlibInstaller.cs", "StdlibDllName").lower()
     packages = project / "Packages"
     places = [project / "Assets", packages, project / "Library" / "PackageCache"]
-
-    try:
-        manifest = json.loads((packages / "manifest.json").read_text(encoding="utf-8"))
-        places += [packages / source[len("file:"):] for source in manifest.get("dependencies", {}).values()
-                   if source.startswith("file:")]
-    except (OSError, ValueError):
-        pass
+    places += [packages / source[len("file:"):]
+               for source in read_json(packages / "manifest.json").get("dependencies", {}).values()
+               if source.startswith("file:")]
 
     for place in places:
         for _, folders, files in os.walk(place, followlinks=True):
             folders[:] = [name for name in folders if not is_ignored(name)]
-            if any(name.lower() == "sharpy.stdlib.dll" for name in files):
+            if any(name.lower() == dll for name in files):
                 return True
     return False
+
+
+def find_import(lines, module):
+    """(line, column) of the first import of a module, or the top of the file."""
+    name = re.escape(module)
+    statement = re.compile(rf"\s*(?:from\s+|import\s+(?:.*,\s*)?)({name}|{name.partition('.')[0]})\b")
+
+    for number, line in enumerate(lines, 1):
+        match = statement.match(line)
+        if match:
+            return number, match.start(1) + 1
+    return 1, 1
 
 
 def stdlib_errors(project, sources, emitted):
     """An error at each import that Unity could not compile."""
     tables = (EDITOR / "SharpyStdlibModules.cs").read_text(encoding="utf-8")
     table = dict(re.findall(r'\{ "([^"]+)", "([^"]+)" \}', tables))
-    needed = {path: stdlib_modules(emitted[path], table) for path in sources if path in emitted}
+    needed = {path: stdlib_modules(generated, table) for path, generated in emitted.items()}
 
     if not any(needed.values()) or is_stdlib_installed(project):
         return []
@@ -418,11 +425,7 @@ def stdlib_errors(project, sources, emitted):
     for path, modules in needed.items():
         lines = sources[path].read_text(encoding="utf-8", errors="replace").splitlines()
         for module in modules:
-            name = re.escape(module)
-            statement = re.compile(rf"\s*(?:from\s+|import\s+(?:.*,\s*)?)({name}|{name.partition('.')[0]})\b")
-            found = ((number, match.start(1) + 1) for number, match in
-                     enumerate(map(statement.match, lines), 1) if match)
-            line, column = next(found, (1, 1))
+            line, column = find_import(lines, module)
             errors.append(format_diagnostic(
                 "error", "",
                 f"uses the Sharpy stdlib module '{module}', but Sharpy.Stdlib.dll is not in this project, so Unity "
@@ -523,22 +526,18 @@ def check(project, show_warnings):
         print("ok: there are no .spy files")
         return OK
 
-    references = read_references(project)
+    root, references = read_project_file(project)
     compiler = find_compiler(project, settings)
     work = Path(tempfile.mkdtemp(prefix="sharpy-check-")).resolve()
 
     try:
         project_file = write_project(
-            work, sources, module_paths, text_setting(settings, "rootNamespace"), references)
+            work, root, sources, module_paths, text_setting(settings, "rootNamespace"), references)
         result = run_compiler(compiler, project_file, timeout_setting(settings))
         stderr, stdout = (name_originals(text, work / "src", sources) for text in (result.stderr, result.stdout))
         # A generated file is named after its source: Greeting.SPY gives Greeting.cs.
-        stems = {os.path.splitext(path)[0]: path for path in sources}
-        emitted = {}
-        for path in (work / "emit").rglob("*.cs"):
-            stem = path.relative_to(work / "emit").with_suffix("").as_posix()
-            if stem in stems:
-                emitted[stems[stem]] = path.read_text(encoding="utf-8")
+        generated = {path: work / "emit" / (os.path.splitext(path)[0] + ".cs") for path in sources}
+        emitted = {path: file.read_text(encoding="utf-8") for path, file in generated.items() if file.is_file()}
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -557,8 +556,8 @@ def check(project, show_warnings):
         errors = stdlib_errors(project, sources, emitted)
         remarks += not_compiled(sources, emitted)
 
-    generated = text_setting(settings, "generatedOutputPath") or "Assets/SharpyGenerated"
-    remarks += outdated_assemblies(project, references, Path(os.path.abspath(project / generated)))
+    output = text_setting(settings, "generatedOutputPath") or DEFAULT_OUTPUT
+    remarks += outdated_assemblies(project, references, Path(os.path.abspath(project / output)))
 
     for line in (warnings if show_warnings else []) + errors + remarks:
         print(line)
@@ -573,7 +572,8 @@ def main(arguments=None):
     parser = argparse.ArgumentParser(
         description="Compile every .spy file of a Unity project without the editor, writing nothing into it.",
         epilog="Exit code: 0 all is well, 1 errors, 2 it could not check.")
-    parser.add_argument("--project", type=Path, help="the Unity project (default: the one around the current folder)")
+    parser.add_argument("--project", type=Path, default=Path.cwd(),
+                        help="the Unity project, or a folder in it (default: the current folder)")
     parser.add_argument("--warnings", action="store_true", help="also show sharpyc's warnings")
     options = parser.parse_args(arguments)
 
@@ -583,14 +583,9 @@ def main(arguments=None):
             stream.reconfigure(errors="backslashreplace")
 
     try:
-        project = find_project(Path.cwd()) if options.project is None else Path(os.path.abspath(options.project))
-        if not (project / "Assets").is_dir():
-            raise CannotCheck(f"{project} is not a Unity project: it has no Assets folder.")
-        return check(project, options.warnings)
-    except CannotCheck as reason:
+        return check(find_project(Path(os.path.abspath(options.project))), options.warnings)
+    except (CannotCheck, OSError) as reason:
         print(f"could not check: {reason}", file=sys.stderr)
-    except OSError as error:
-        print(f"could not check: {error}", file=sys.stderr)
     return NOT_CHECKED
 
 

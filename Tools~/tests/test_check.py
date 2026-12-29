@@ -22,6 +22,8 @@ CHECK = ROOT / "Tools~" / "check.py"
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(CHECK.parent))
 import check  # noqa: E402
+from build_tools.check_metas import is_skipped_name  # noqa: E402
+from build_tools.smoke_sample import read_cs_string_array, read_cs_verbatim_regex  # noqa: E402
 
 # Obeys `#! <what> <argument>` lines in the .spy files: error, warning, lowercase
 # (an error with its path in lower case), cs (a line of generated C#), exit, sleep.
@@ -95,8 +97,9 @@ class ProjectTest(unittest.TestCase):
     def write_project_file(self, *references):
         items = "".join(f'<Reference Include="{path}" />' for path in references)
         self.write("Library/Sharpy/unity.spyproj",
-                   '<?xml version="1.0" encoding="utf-8"?>\n<Project><PropertyGroup><SourceRoot>../../Assets'
-                   '</SourceRoot></PropertyGroup><ItemGroup><SourceFile Include="../../Assets/**/*.spy" />'
+                   '<?xml version="1.0" encoding="utf-8"?>\n<Project><PropertyGroup><RootNamespace>Before'
+                   '</RootNamespace><OutputType>library</OutputType><TargetFramework>netstandard2.1</TargetFramework>'
+                   '<AssemblyName>SharpyGenerated</AssemblyName><SourceRoot>../../Assets</SourceRoot></PropertyGroup><ItemGroup><SourceFile Include="../../Assets/**/*.spy" />'
                    f"</ItemGroup><ItemGroup>{items}</ItemGroup></Project>")
 
     def compiler(self):
@@ -386,14 +389,18 @@ class SameRulesAsTheEditor(unittest.TestCase):
                 ("SharpyDiagnosticParser.cs", "HeaderPattern", check.HEADER),
                 ("SharpyDiagnosticParser.cs", "LocationPattern", check.LOCATION)):
             with self.subTest(constant):
-                found = re.search(rf'{constant} = new Regex\(\s*@"(.*)",', self.source(name))
-                self.assertEqual(found.group(1), pattern.pattern)
+                self.assertEqual(read_cs_verbatim_regex(self.source(name), constant, name).pattern, pattern.pattern)
 
     def test_values(self):
-        skipped = re.search(r"SkippedSegments = \{ (.*) \}", self.source("SharpyProjectCompiler.cs")).group(1)
-        self.assertEqual(check.SKIPPED_FOLDERS, tuple(re.findall(r'"(.*?)"', skipped)))
+        name = "SharpyProjectCompiler.cs"
+        self.assertEqual(check.SKIPPED_FOLDERS, tuple(read_cs_string_array(self.source(name), "SkippedSegments", name)))
         timeout = re.search(r"DefaultCompilerTimeoutSeconds = (\d+);", self.source("SharpySettings.cs")).group(1)
         self.assertEqual(check.DEFAULT_TIMEOUT, int(timeout))
+        self.assertIn(f'string generatedOutputPath = "{check.DEFAULT_OUTPUT}";', self.source("SharpySettings.cs"))
+
+    def test_ignored_names(self):
+        for name in ("a.cs", ".git", "Samples~", "CVS", "a.TMP", "tmp"):
+            self.assertEqual(is_skipped_name(name), check.is_ignored(name), name)
 
     def test_command_line(self):
         self.assertIn('$"project \\"{spyprojPath}\\" --emit-cs-to \\"{outputDir}\\" --no-deps"',
