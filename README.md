@@ -82,6 +82,25 @@ The plugin ships with:
 
 The `sharpyc` compiler itself is not part of the package. On first launch the plugin offers to download the pinned release build for your platform (macOS arm64/x64, Windows x64, Linux x64/arm64) into `Library/SharpyCompiler/<version>/<platform>/` — per-project, git-ignored by Unity convention, and editor-only.
 
+## Checking Without the Editor
+
+Once Unity has opened the project and compiled its `.spy` files, one command answers "do my `.spy` files compile?" without the editor, for a git hook, a coding agent or a terminal. Run it in the project folder:
+
+```sh
+# macOS, Linux
+python3 Library/PackageCache/com.antonsynd.sharpy@*/Tools~/check.py
+
+# Windows (PowerShell)
+python (Resolve-Path Library/PackageCache/com.antonsynd.sharpy@*/Tools~/check.py)
+```
+
+```
+Assets/Scripts/player.spy:12:9: error SPY0200: Undefined identifier 'nmae'. Did you mean 'name'?
+FAILED: 24 .spy files, 1 errors, 0 warnings
+```
+
+It exits with 0 if all is well, 1 on errors and 2 if it could not check, writes nothing into the project, and may run while the editor is open. It needs Python 3.9 or newer, nothing else. See [Documentation~/index.md](Documentation~/index.md#checking-without-the-editor) for what it checks and what it cannot see.
+
 ## Headless Builds (CI)
 
 Generated C# lives in the git-ignored `Assets/SharpyGenerated/`, so a fresh clone has none and a cached checkout can hold stale files. If any C# script uses a Sharpy type, Unity's batch mode then stops at load with `Scripts have compiler errors.`, before the plugin can regenerate anything. Regenerate in a first Unity run, then build in a second:
@@ -114,6 +133,7 @@ This is a [Unity Package Manager](https://docs.unity3d.com/Manual/CustomPackages
 ├── Tests/Editor/            # Unity Test Runner tests
 ├── Samples~/BasicSetup/     # Importable sample project
 ├── Documentation~/          # Package documentation
+├── Tools~/                  # check.py (see above), its tests, and the package's build tools
 └── package.json             # UPM manifest
 ```
 

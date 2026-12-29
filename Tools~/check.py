@@ -11,7 +11,7 @@ copy of the sources.
 
 Exit code: 0 all is well, 1 errors, 2 it could not check.
 
-One file and only the standard library, for Python 3.8 and newer: it runs from
+One file and only the standard library, for Python 3.9 and newer: it runs from
 Library/PackageCache, where nothing may be installed or written.
 """
 
