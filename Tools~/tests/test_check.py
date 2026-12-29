@@ -73,6 +73,8 @@ class ProjectTest(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.top = Path(folder.name).resolve()
         self.project = self.top / "My Game"
+        self.temporary = self.top / "tmp"
+        self.temporary.mkdir()
         self.reference = self.write("Library/ScriptAssemblies/Native.dll", "")
         self.settings()
         self.write_project_file(self.reference)
@@ -123,6 +125,7 @@ class ProjectTest(unittest.TestCase):
         """(exit code, all output) of the command, run as a user does."""
         result = subprocess.run(
             [sys.executable, "-B", str(CHECK), *arguments], cwd=cwd or self.project,
+            env=dict(os.environ, **dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(self.temporary))),
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8")
         return result.returncode, result.stdout
 
@@ -142,6 +145,12 @@ class Answers(ProjectTest):
         before = state()
         self.assert_check(0, "ok: 1 .spy files, 0 errors")
         self.assertEqual(before, state())
+
+    def test_temporary_folder_is_removed(self):
+        self.assert_check(0)
+        self.write("Assets/crash.spy", "#! exit 3\n")
+        self.assert_check(2)
+        self.assertEqual([], list(self.temporary.iterdir()))
 
     def test_error_has_file_line_and_column(self):
         self.write("Assets/Scripts/bad.spy", "\n\n#! error Undefined identifier 'nmae'\n")
@@ -225,11 +234,11 @@ class Compiler(ProjectTest):
         version = check.editor_constant("SharpyToolchain.cs", "Version")
         self.install("0.1.0/" + check.host_rid())
         self.install(f"{version}/{check.host_rid()}.staging-1")
-        self.install(f"{version}/another-platform")
+        self.install(f"{version}/zz-platform")
         expected = self.install(f"{version}/{check.host_rid()}")
         self.assertEqual(expected, check.find_compiler(self.project, {}))
         expected.unlink()
-        self.assertEqual("another-platform", check.find_compiler(self.project, {}).parent.name)
+        self.assertEqual("zz-platform", check.find_compiler(self.project, {}).parent.name)
 
 
 class OutdatedAssembly(ProjectTest):
