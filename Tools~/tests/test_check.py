@@ -34,6 +34,8 @@ from build_tools.smoke_sample import read_cs_string_array, read_cs_verbatim_rege
 STAND_IN = r'''
 import os, sys, time, xml.etree.ElementTree as ET
 from pathlib import Path
+for stream in (sys.stdout, sys.stderr):
+    stream.reconfigure(encoding="utf-8")
 project = Path(sys.argv[2]); emit = Path(sys.argv[4])
 assert sys.argv[1] == "project" and sys.argv[3] == "--emit-cs-to" and sys.argv[5:] == ["--no-deps"], sys.argv
 (project.parent / "bin").mkdir(exist_ok=True)
@@ -574,6 +576,10 @@ class RealCompiler(ProjectTest):
     def test_error_in_an_imported_file(self):
         self.write("Assets/Scripts/Core/greeting.spy", 'def greet(name: str) -> str:\n    return "Hello, " + nmae\n')
         self.assert_check(1, "Assets/Scripts/Core/greeting.spy:2:24: error SPY0200:")
+
+    def test_letters_with_diacritics(self):
+        self.write("Assets/Cảnh/phở.spy", "x: int = nmae\n")
+        self.assert_check(1, "Assets/Cảnh/phở.spy:1:10: error SPY0200:")
 
     def test_standard_library(self):
         self.write("Assets/sums.spy", "import math\n\ndef root() -> float:\n    return math.sqrt(2.0)\n")
