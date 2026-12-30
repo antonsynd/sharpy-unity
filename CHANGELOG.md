@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- `Tools~/check.py`: a command that says whether every `.spy` file compiles, without the editor and without writing into the project (#23). It prints errors as `file:line:col` and exits with 0, 1 (errors) or 2 (could not check). It also names a C# assembly that was built before its scripts changed, which makes sharpyc's errors misleading, and refuses an import of the standard library when that is not installed. It needs Python 3.9 or newer, and a project that the editor has opened once.
+- `Tools~/check.py`: a command that says whether every `.spy` file compiles, without the editor and without writing into the project (#23). It prints errors as `file:line:col` and exits with 0, 1 (errors) or 2 (could not check). It also names a C# assembly that was built before its scripts changed, which makes sharpyc's errors misleading, and refuses an import of the standard library when that is not installed. It needs Python 3.9 or newer, and a project that the editor has opened once. It gives sharpyc at least two minutes, whatever the plugin's timeout.
 
 ## [0.3.2] - 2026-12-28
 

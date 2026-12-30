@@ -44,8 +44,11 @@ SHARPY_NAME = re.compile(r"(?<![\w.])(?:global::)?(Sharpy(?:\.[A-Za-z_][A-Za-z0-
 # SharpyProjectCompiler.SkippedSegments.
 SKIPPED_FOLDERS = ("bin", "obj", ".sharpy-crash")
 
-# SharpySettings: DefaultCompilerTimeoutSeconds and generatedOutputPath.
-DEFAULT_TIMEOUT = 30
+# Seconds that sharpyc gets at least. In the editor a compile blocks the window, so
+# the plugin stops it sooner; here a busy computer only makes the answer late.
+SHORTEST_TIMEOUT = 120
+
+# SharpySettings.generatedOutputPath.
 DEFAULT_OUTPUT = "Assets/SharpyGenerated"
 
 
@@ -120,12 +123,12 @@ def list_setting(settings, name):
 
 
 def timeout_setting(settings):
-    """SharpySettings.EffectiveTimeout."""
+    """The plugin's timeout where it is longer than SHORTEST_TIMEOUT, capped as in SharpySettings."""
     try:
         seconds = int(text_setting(settings, "compilerTimeoutSeconds"))
     except ValueError:
-        return DEFAULT_TIMEOUT
-    return min(seconds, (2**31 - 1) // 1000) if seconds > 0 else DEFAULT_TIMEOUT
+        return SHORTEST_TIMEOUT
+    return max(SHORTEST_TIMEOUT, min(seconds, (2**31 - 1) // 1000))
 
 
 def editor_constant(file_name, name):
@@ -333,8 +336,8 @@ def run_compiler(compiler, project_file, timeout):
             encoding="utf-8", errors="replace")
     except subprocess.TimeoutExpired:
         raise CannotCheck(
-            f"sharpyc took longer than {timeout} seconds. Raise Project Settings > Sharpy > Timeout, "
-            "or try again when the computer is less busy.")
+            f"sharpyc took longer than {timeout} seconds. Try again when the computer is less busy, "
+            "or set Project Settings > Sharpy > Timeout to more than that.")
     except OSError as error:
         raise CannotCheck(f"Cannot run {compiler}: {error}.")
 
