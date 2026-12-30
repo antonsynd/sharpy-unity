@@ -18,6 +18,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 CHECK = ROOT / "Tools~" / "check.py"
@@ -244,10 +245,12 @@ class CannotCheck(ProjectTest):
         self.write("Assets/odd.spy", "#! exit 1\n")
         self.assert_check(2, "exit code 1")
 
-    def test_timeout_of_the_settings(self):
+    def test_compiler_that_takes_too_long(self):
         self.write("Assets/slow.spy", "#! sleep 5\n")
         self.settings(compilerTimeoutSeconds=1)
-        self.assert_check(2, "longer than 1 seconds")
+        with mock.patch.object(check, "SHORTEST_TIMEOUT", 2):
+            with self.assertRaisesRegex(check.CannotCheck, "sharpyc took longer than 2 seconds"):
+                check.check(self.project, False)
 
     def test_assembly_rebuilt_at_the_same_moment(self):
         self.write("Assets/odd.spy", f"#! rebuild {self.reference}\n#! error Type 'Look' has no member 'focus'\n")
@@ -427,7 +430,13 @@ class Settings(ProjectTest):
         self.assertEqual("/a/\u00e9/\u0111", check.text_setting(settings, "customCompilerPath"))
         self.assertEqual(["../Shared and folded"], check.list_setting(settings, "additionalModulePaths"))
         self.assertEqual([], check.list_setting(settings, "additionalReferences"))
-        self.assertEqual(check.DEFAULT_TIMEOUT, check.timeout_setting(settings))
+
+    def test_timeout_is_two_minutes_or_the_longer_one_of_the_settings(self):
+        self.assertEqual(120, check.timeout_setting({}))
+        for seconds, expected in ((0, 120), (30, 120), (300, 300)):
+            with self.subTest(seconds):
+                self.settings(compilerTimeoutSeconds=seconds)
+                self.assertEqual(expected, check.timeout_setting(check.read_settings(self.project)))
 
     def test_escapes_in_double_quotes(self):
         for written, value in (
@@ -515,7 +524,7 @@ class SameRulesAsTheEditor(unittest.TestCase):
         name = "SharpyProjectCompiler.cs"
         self.assertEqual(check.SKIPPED_FOLDERS, tuple(read_cs_string_array(self.source(name), "SkippedSegments", name)))
         timeout = re.search(r"DefaultCompilerTimeoutSeconds = (\d+);", self.source("SharpySettings.cs")).group(1)
-        self.assertEqual(check.DEFAULT_TIMEOUT, int(timeout))
+        self.assertLessEqual(int(timeout), check.SHORTEST_TIMEOUT)
         self.assertIn(f'string generatedOutputPath = "{check.DEFAULT_OUTPUT}";', self.source("SharpySettings.cs"))
 
     def test_ignored_names(self):
