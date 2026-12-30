@@ -175,6 +175,10 @@ jobs:
           GAME_CI_COVERAGE_ENABLED: 'false'
         with:
           projectPath: TestProject~
+          # The package root is the workspace, so Unity would import its own
+          # growing editmode.log from the default artifacts/ and log an assert
+          # that can fail a test. Unity skips folders whose name ends in `~`.
+          artifactsPath: artifacts~
           testMode: EditMode
           unityVersion: 6000.7.0f1
           # 6000.7 images are published only under image version 4
