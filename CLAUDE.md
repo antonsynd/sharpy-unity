@@ -26,6 +26,7 @@ Samples~/BasicSetup/         # UPM importable sample
 Documentation~/              # Package documentation (hidden from Unity)
 package.json                 # UPM manifest
 Tools~/build_tools/          # Python CLI (in a `~` folder so Unity skips it): DLL/compiler bundling, smoke-compile, toolchain updates
+Tools~/check.py              # For users: do my .spy files compile? Runs without the editor; its tests are in Tools~/tests/
 .github/workflows/           # CI (unity-ci.yml), release (release.yml), weekly pin check (toolchain-pin.yml)
 ```
 
@@ -143,9 +144,21 @@ sharpyc --version                                                              #
 
 Exit codes: 0 = success (the only one that syncs), 1 = Sharpy errors, 2 = the generated C# does not compile (may leave files in staging; it is cleared before each run), 3 = internal compiler error. `project` has no JSON diagnostics: they are rendered rustc-style (`error[SPY0200]: ...` then `--> /abs/path.spy:line:col`), errors on stderr after `Build FAILED.`, warnings on stdout on success and failure. `--emit-cs-to` must mirror the source tree and `<SourceRoot>` must be honoured (sharpy 0.22.0+); `--no-deps` needs 0.23.0+ (without it `project` copies every reference beside its output), and from 0.23.0 a missing `<Reference>` file fails the compile (SPY0305).
 
+## Check Command
+
+`Tools~/check.py` tells users, and agents working in their projects, whether every `.spy` file compiles, without the editor and without writing into the project:
+
+```bash
+python3 <package>/Tools~/check.py [--project FOLDER] [--warnings]   # In a project: Library/PackageCache/com.antonsynd.sharpy@*/Tools~/check.py
+```
+
+Exit codes: 0 = all is well, 1 = errors, printed as `file:line:col`, 2 = it could not check. A `was not compiled` warning beside exit code 0 names a file that sharpyc skipped, so its errors are not known. It waits at least 120 s for sharpyc, longer if the plugin's timeout is.
+
+It is one file for Python 3.9+ with only the standard library, because it runs from users' package caches. It repeats rules of the plugin and reads constants from `Editor/*.cs`: a change to the spyproj, the settings, the skipped folders, the diagnostic patterns or the stdlib check belongs in both.
+
 ## Testing
 
-Tests run via Unity Test Runner in editor mode. Test assembly: `Sharpy.Unity.Editor.Tests`.
+Tests run via Unity Test Runner in editor mode. Test assembly: `Sharpy.Unity.Editor.Tests`. `Tools~/check.py` has its own: `python3 -m unittest discover -s Tools~/tests`.
 
 No `dotnet test` — this is a Unity package, not a .NET solution.
 
