@@ -2,6 +2,6 @@ namespace Sharpy.Unity.Runtime
 {
     public static class SharpyUnityRuntime
     {
-        public const string Version = "0.3.2";
+        public const string Version = "0.4.0";
     }
 }
