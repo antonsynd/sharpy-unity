@@ -6,7 +6,7 @@ name: Release
 # already tagged is skipped, so ordinary pushes do nothing. Do not tag by hand.
 #
 # To release: bump package.json "version", rename CHANGELOG's [Unreleased]
-# section to [X.Y.Z] - YYYY-MM-DD, and push to mainline.
+# section to [X.Y.Z] - YYYY-MM-DD, and merge that to mainline by pull request.
 on:
   workflow_run:
     workflows: [Unity CI]

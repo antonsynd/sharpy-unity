@@ -116,7 +116,29 @@ Tools~/check.py              # For users: do my .spy files compile? Runs without
 - **Tests are falsifiable** — every new test is mutation-checked: break the code it guards → red, restore (from a `cp` copy, never git) → green, both recorded in the commit body. A test that passes either way is a finding, not coverage; absence assertions need a positive control.
 - **Commit trailers** come from the harness for the session — never hard-code a model name in skills or messages.
 - Use `/commit` and `/push`; `/push` runs the pre-push gates (smoke-compile, format check, manifest/workflow validation) that CI enforces.
-- **Releasing = a version bump reaching `mainline`.** Bump `package.json` `version` (and `SharpyUnityRuntime.Version`), rename CHANGELOG's `[Unreleased]` to `[X.Y.Z] - YYYY-MM-DD`, push to `mainline`. Once Unity CI passes there, `release.yml` tags `vX.Y.Z` on the tested commit and creates the GitHub release from that CHANGELOG section. Never tag by hand; an already-tagged version is skipped.
+- **Releasing = a version bump reaching `mainline`.** Bump `package.json` `version` (and `SharpyUnityRuntime.Version`), rename CHANGELOG's `[Unreleased]` to `[X.Y.Z] - YYYY-MM-DD`, and merge that to `mainline` by pull request. Once Unity CI passes there, `release.yml` tags `vX.Y.Z` on the tested commit and creates the GitHub release from that CHANGELOG section. Never tag by hand; an already-tagged version is skipped.
+
+## Pull Requests and Reviews
+
+Every change lands on `mainline` through a pull request, never by a direct push. Before it merges, every pull request, however small, has had:
+
+1. `/simplify` on its diff
+2. `/code-review` on its diff
+3. a read-only review of its diff by GPT-Sol through the Codex CLI: `codex exec -s read-only` with the newest `*-sol` model. It never holds a pull request up: if Codex is out of usage, not installed or not logged in, record that and go on.
+
+Settle the findings, then record the reviews in the message of the last commit, with the other trailers and one line each. If there is nothing left to commit, use `git commit --allow-empty`.
+
+```
+Review-Simplify: done; 2 applied, 1 declined
+Review-Code: done; 3 found, 3 fixed
+Review-Codex: done; gpt-6.2-sol; no findings
+```
+
+- Without Codex, the last line is `Review-Codex: unavailable; out of usage` (or whatever the reason is).
+- Write `done` only for a review that ran on this change. A later commit that changes a file makes the lines stale; a clean merge of `mainline` does not. A squash message has to keep them.
+- **Only the owner can skip a requirement**, each time in their own words. Never skip one on your own judgement; ask. Record it as `Review-Skip: simplify, codex-review; owner: "typo, just merge it"`. The names are `simplify`, `code-review`, `codex-review` and `pr` (a direct push to `mainline`). Like the other lines, it covers the change up to its commit, and only this pull request.
+- `.claude/hooks/review_gate.py` holds this, as a Claude Code hook and in `.github/workflows/review-gate.yml`. The hook refuses changes to `mainline` outside a pull request and merges without the lines, and has the owner confirm each skip when it is pushed. It reads commands as they are written, so push and merge in plain commands. Don't work around it. The file is the same in all of the owner's repositories.
+- What was skipped: `git log --grep='^Review-Skip:' --format='%h %s%n%(trailers:key=Review-Skip)'`
 
 ## Build Tools
 
