@@ -27,7 +27,7 @@ Run these in parallel:
 ### 2. Warn if needed
 
 - If there are uncommitted changes, warn the user and suggest `/commit` first
-- If the branch is `mainline`, **warn the user** that they're about to push directly to the main branch and confirm before proceeding
+- If the branch is `mainline`, **stop**: `mainline` takes pull requests only (CLAUDE.md, "Pull Requests and Reviews"). Push a branch and open a pull request
 - If on `mainline` branch with force-push, refuse and explain the risk
 - If no unpushed commits, report "Already up to date" and stop
 
